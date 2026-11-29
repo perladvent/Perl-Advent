@@ -12,8 +12,8 @@ But the Sysadmin Elfs have noticed that the container images kept getting bigger
 
 The L<Container::Builder> package allows fine-grained control over the files and directories that end up in container images. Think of it as a Dockerfile in Perl code but one where you start from scratch.
 
-Since it's easier to explain in practice, we'll make a minimal container for running a Dancer2 app.
-We can generate a dancer2 project as follows:
+Since it's easier to explain in practice, we'll make a minimal container for running a L<Dancer2> app.
+We can generate a L<Dancer2> project as follows:
 
 	dancer2 gen --application PerlAdvent
 	cd PerlAdvent
@@ -91,7 +91,7 @@ In the code above we also show how to add a file from a Perl string using C<add_
 
 So far we've added all that's necessary to run compiled binaries that use libc. But how do we get our Perl application into the container without painstackingly adding every Perl module that our app needs? The answer lies in pre-assembling our application before adding it to our container with L<pp> and/or L<App::FatPacker>. In the case of L<pp>, this module can add a Perl runtime into the packed executable so we don't have to add Perl Debian packages to our image. In the case of L<App::FatPacker>, we're limited to only packing pure Perl modules.
 
-=head3 Fatpacking a dancer2 application
+=head3 Fatpacking a Dancer2 application
 
 We use the commands that are documented in L<App::FatPacker>:
 
@@ -106,14 +106,14 @@ The output will show that it's unable to pack several shared objects into the fa
 
 =head3 Packaging up the webserver
 
-To run our dancer2 app, we'll need a psgi webserver. We'll use L<pp> to package C<plackup> and also mention a list of extra modules to pack that Dancer2 needs but couldn't pack completely due to compiled code.
+To run our L<Dancer2> app, we'll need a psgi webserver. We'll use L<pp> to package C<plackup> and also mention a list of extra modules to pack that L<Dancer2> needs but couldn't pack completely due to compiled code.
 
 	# On my 5.40.2 installation
 	pp -o fatplackup -B -M Cpanel::JSON::XS -M HTML::Parser -M Ref::Util -M Ref::Util::XS -M WWW::Form::UrlEncoded -M WWW::Form::UrlEncoded -M Clone -M List::MoreUtils -M Template::Stash::** -M MIME::Types::* -M Plack::** -M FindBin /home/adri/.plenv/versions/5.40.2/bin/plackup
 	# On my 5.44.0 installation
 	pp -o fatplackup -B -M Cpanel::JSON::XS -M HTML::Parser -M Ref::Util -M Ref::Util::XS -M WWW::Form::UrlEncoded -M WWW::Form::UrlEncoded -M Clone -M Template::Stash::** -M MIME::Types::* -M Plack::** -M Sub::Util -M Crypt::URandom -M FindBin /home/adri/.plenv/versions/5.44.0/bin/plackup
 
-L<pp> can pack the perl interpreter and core modules additionally to the modules referenced in C<plackup>, and the modules mentioned explicitly on the command line. This allows us to make a packed file that includes all the modules as we have installed in our development environment, rather than using the Perl debian packages that can contain versions incompatible with our application.
+L<pp> can pack the perl interpreter and core modules additionally to the modules referenced in C<plackup>, and the modules mentioned explicitly on the command line. This allows us to make a packed file that includes all the modules as we have installed in our development environment, rather than using the Perl Bebian packages that can contain versions incompatible with our application.
 
 =head3 Preliminary testing
 
@@ -133,7 +133,7 @@ Within our container image, we need to specify the runtime environment:
 	$builder->set_work_dir('/app');
 	$builder->set_entry('/app/plackup');
 
-And finally, we'll add our Dancer2 files:
+And finally, we'll add our L<Dancer2> files:
 
 	$builder->add_file('fatplackup', '/app/plackup', 0755, 1337, 1337);
 	$builder->add_file('bin/fatpacked.app.psgi', '/app/app.psgi', 0755, 1337, 1337);
@@ -160,6 +160,8 @@ Let's see what we've created:
 	$ ls -alh perladvent.tar 
 	-rw-r--r-- 1 adri adri 19M Oct 21 20:50 perladvent.tar
 
+We've managed to make our container, containing everything we need, just under 20MB.
+
 =head2 Time to run!
 
 Our script output gives us the commands to import the image into our (local) podman:
@@ -170,10 +172,12 @@ Our script output gives us the commands to import the image into our (local) pod
 	REPOSITORY                TAG                   IMAGE ID      CREATED         SIZE
 	localhost/perladvent      latest                549e29309493  12 minutes ago  31.9 MB
 
-And we can run our container as such
+And we can run our container with exposing the L<Dancer2> default port to our localhost as such:
 
 	$ podman run -p5000:5000 localhost/perladvent:latest /app/app.psgi
 
+We have to mention the C</app/app.psgi> on the commandline because we've set our entrypoint to C</app/plackup>.
+
 =head2 Where to go from here
 
-You're now ready to start making your own minimal containers in pure Perl. If the entire process seems a bit complex, you can extend the C<Container::Builder> class with your own base implementation steps and use that as your opiniated base image generator.
+You're now ready to start making your own minimal containers in pure Perl. If the entire process seems a bit complex for each of your projects, you can extend the C<Container::Builder> class with your own base container steps and use that as your opinionated base image generator.
