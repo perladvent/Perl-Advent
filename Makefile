@@ -7,16 +7,16 @@
 
 help: ## Show this help
 	@printf 'Perl Advent Calendar — make targets\n\n'
-	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z0-9_-]+:.*?## /{printf "  make %-20s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z0-9_-]+:.*?## /{printf "  make %-24s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 	@printf '\nOverridable variables (make <target> VAR=value):\n'
 	@printf '  %-24s %s\n' 'DAY=$(DAY)' 'day the 2026 UAT preview simulates'
-	@printf '  %-24s %s\n' 'PORT=$(PORT)' 'port for uat-serve / preview (and their -tailnet variants)'
+	@printf '  %-24s %s\n' 'PORT=$(PORT)' 'port for uat-serve / preview / preview-docker (and -tailnet variants)'
 	@printf '  %-24s %s\n' 'BIND=$(BIND)' 'address uat-serve binds to (0.0.0.0 = all interfaces)'
 	@printf '  %-24s %s\n' 'SINGLE_YEAR=YYYY' 'limit `make site` to one year'
 	@printf '  %-24s %s\n' 'TODAY=YYYY-MM-DD' 'simulate a date for `make site`'
 	@printf '  %-24s %s\n' 'E2E_PORT=$(E2E_PORT)' 'port for the Playwright e2e run'
-	@printf '  %-24s %s\n' 'ARTICLE=path.pod' 'article for `make preview` (required)'
-	@printf '  %-24s %s\n' 'PREVIEW_HOST=IP' 'bind `make preview` beyond loopback (e.g. tailnet IP)'
+	@printf '  %-24s %s\n' 'ARTICLE=path.pod' 'article for preview / preview-docker targets (required)'
+	@printf '  %-24s %s\n' 'PREVIEW_HOST=IP' 'bind preview / preview-docker beyond loopback (e.g. tailnet IP)'
 
 # Initialize and update git submodules.
 # Handy for linked worktrees, which don't get submodules populated automatically.
@@ -129,6 +129,7 @@ e2e: ## Run the Playwright e2e tests (override E2E_PORT=)
 check-article:
 	@test -n "$(ARTICLE)" || { echo "usage: make $(MAKECMDGOALS) ARTICLE=2026/incoming/foo.pod" >&2; exit 1; }
 	@test -f "$(ARTICLE)" || { echo "error: no such file: $(ARTICLE)" >&2; exit 1; }
+	@case '$(ARTICLE)' in /*|*..*) echo "error: ARTICLE must be a repo-relative path without '..'" >&2; exit 1;; esac
 
 preview: check-article site preview-build ## Render one .pod as door 1 and serve it (ARTICLE= required; PREVIEW_HOST= for tailnet)
 	http_this out --port $(PORT) $(if $(PREVIEW_HOST),--host $(PREVIEW_HOST),) --autoindex
@@ -146,7 +147,8 @@ preview-docker: check-article ## Like `make preview`, but in Docker; re-renders 
 	  PORT=$(PORT) HOST_UID_GID=$$(id -u):$$(id -g) docker compose --profile preview up --build --watch preview
 
 # preview-docker on this host's Tailscale IP: re-renders on save, reachable
-# across your tailnet. Requires Tailscale installed and `up`.
+# across your tailnet. Requires Tailscale installed and `up`. Docker publishes
+# the port itself, so host firewall rules (ufw etc.) don't apply to it.
 preview-docker-tailnet: check-article ## Like preview-docker, but served on this host's Tailscale IP (ARTICLE= required)
 	@ip=$$(tailscale ip -4 2>/dev/null | head -n1); \
 	test -n "$$ip" || { echo "No Tailscale IPv4 address found — is 'tailscale up' running?" >&2; exit 1; }; \

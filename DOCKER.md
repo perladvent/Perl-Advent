@@ -109,7 +109,13 @@ http://127.0.0.1:8026/2026/2026-12-01.html. It uses Compose Watch (Docker
 Compose 2.32 or later): each time you save the article it is re-rendered, so
 just refresh the browser. Press `Ctrl+C` to stop.
 
-Only saves to the `.pod` re-render; restart `make preview-docker` after changing images.
+The whole directory holding the article is watched, so adding or replacing an
+image beside it re-renders too.
+
+To reach the preview from other devices on your tailnet, run
+`make preview-docker-tailnet ARTICLE=...` instead. It binds to this host's
+Tailscale IP. To bind some other address, pass `PREVIEW_HOST=<ip>` to
+`make preview-docker`.
 
 ### Access Built Files Locally
 
