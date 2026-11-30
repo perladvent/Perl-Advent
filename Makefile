@@ -1,4 +1,4 @@
-.PHONY: help init hooks new-article uat uat-serve uat-serve-tailnet archives site e2e e2e-build check-article preview preview-build preview-docker preview-tailnet approve-proposals
+.PHONY: help init hooks new-article uat uat-serve uat-serve-tailnet archives site e2e e2e-build check-article preview preview-build preview-docker preview-tailnet preview-docker-tailnet approve-proposals
 
 # Running `make` with no target prints this help. Each target's one-line
 # summary is the `## ...` text on its rule line below, so the list stays in
@@ -137,11 +137,20 @@ preview-build: check-article ## Render one .pod as door 1 without serving (ARTIC
 	PORT=$(PORT) ./script/preview-article.sh $(ARTICLE)
 
 # Same as `make preview`, but in Docker (no local Perl needed), and saving the
-# article re-renders it (Compose Watch, Compose >= 2.32). Ctrl-C to stop.
+# article (or an image beside it) re-renders it (Compose Watch, Compose >= 2.32).
+# Ctrl-C to stop.
 preview-docker: check-article ## Like `make preview`, but in Docker; re-renders on save (ARTICLE= required)
 	@mkdir -p out
-	@echo "Building, then serving on http://127.0.0.1:$(PORT)/2026/2026-12-01.html"
-	ARTICLE='$(ARTICLE)' PORT=$(PORT) HOST_UID_GID=$$(id -u):$$(id -g) docker compose --profile preview up --build --watch preview
+	@echo "Building, then serving on http://$(or $(PREVIEW_HOST),127.0.0.1):$(PORT)/2026/2026-12-01.html"
+	ARTICLE='$(ARTICLE)' ARTICLE_DIR='$(patsubst %/,%,$(dir $(ARTICLE)))' PREVIEW_HOST='$(PREVIEW_HOST)' \
+	  PORT=$(PORT) HOST_UID_GID=$$(id -u):$$(id -g) docker compose --profile preview up --build --watch preview
+
+# preview-docker on this host's Tailscale IP: re-renders on save, reachable
+# across your tailnet. Requires Tailscale installed and `up`.
+preview-docker-tailnet: check-article ## Like preview-docker, but served on this host's Tailscale IP (ARTICLE= required)
+	@ip=$$(tailscale ip -4 2>/dev/null | head -n1); \
+	test -n "$$ip" || { echo "No Tailscale IPv4 address found — is 'tailscale up' running?" >&2; exit 1; }; \
+	$(MAKE) --no-print-directory preview-docker ARTICLE='$(ARTICLE)' PREVIEW_HOST="$$ip"
 
 # Same as `make preview`, but auto-binds to this host's Tailscale IP so the
 # preview is reachable across your tailnet without looking the IP up yourself.

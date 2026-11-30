@@ -30,7 +30,8 @@ services:
       - perl-advent
 
   # Single-article preview: `make preview-docker ARTICLE=...`. Saving the
-  # article syncs it in and re-renders it (Compose Watch, Compose >= 2.32).
+  # article, or an image beside it, syncs it in and re-renders (Compose Watch,
+  # Compose >= 2.32). PREVIEW_HOST (e.g. a tailnet IP) binds beyond loopback.
   preview:
     profiles: [preview]
     build:
@@ -38,7 +39,7 @@ services:
       dockerfile: Dockerfile
     image: perl-advent:latest
     ports:
-      - '127.0.0.1:${PORT:-8026}:${PORT:-8026}'
+      - '${PREVIEW_HOST:-127.0.0.1}:${PORT:-8026}:${PORT:-8026}'
     volumes:
       - ./out:/app/out  # Bind mount so the preview lands on the host
     environment:
@@ -50,10 +51,11 @@ services:
     init: true
     develop:
       watch:
+        # Watch the article's directory so image changes re-render too.
         # Compose validates every service, and rejects a blank path even unused.
         - action: sync+exec
-          path: ${ARTICLE:-ARTICLE-not-set}
-          target: /app/${ARTICLE:-}
+          path: ${ARTICLE_DIR:-ARTICLE_DIR-not-set}
+          target: /app/${ARTICLE_DIR:-}
           exec:
             command: bash script/docker-preview.sh
 
