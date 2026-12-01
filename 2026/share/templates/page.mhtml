@@ -18,6 +18,8 @@
     # That first <img> is also the feature banner (article.mhtml). When the
     # banner's shape doesn't suit a 1200x630 card, the author can name a
     # separate share image on it: <img src="banner.jpg" data-og-image="card.jpg">.
+    # Share cards stay first-party and https: any other absolute URL
+    # (data-og-image included) falls back to the default card.
     # The scraped src is HTML-escaped (e.g. ?a=1&amp;b=2); decode it so the |h
     # on output escapes it exactly once rather than emitting &amp;amp;.
     use HTML::Entities ();
@@ -31,7 +33,9 @@
             $og_img = HTML::Entities::decode_entities($src);
         }
     }
-    my $abs_img  = $og_img =~ m{\Ahttps?://} ? $og_img : $base . $og_img;
+    my $abs_img  = $og_img !~ m{\Ahttps?://}i                ? $base . $og_img
+                 : $og_img =~ m{\Ahttps://perladvent\.org/}i ? $og_img
+                 :                                              $base . 'og-default.png';
     my $og_title = $article ? $article->title : $calendar->title;
     my $og_desc  = $article ? ($article->topic // '') : ($calendar->tagline // '');
     # og:url doubles as the canonical URL. Externally the calendar is the bare
