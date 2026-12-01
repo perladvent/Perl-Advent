@@ -41,7 +41,7 @@ make preview ARTICLE=2026/incoming/your-article.pod
 preview needs `http_this`: install it once with `cpm install -g App::HTTPThis`.
 No local Perl? `make preview-docker ARTICLE=...` does the same in Docker. To
 share the preview with others on your tailnet, use `make preview-tailnet`
-instead. `make help` lists every build target.)
+(or `make preview-docker-tailnet`) instead. `make help` lists every build target.)
 
 When you are satisfied, create a pull request. You can keep working
 on the article and pushing updates to your fork; the pull request
