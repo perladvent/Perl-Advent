@@ -19,6 +19,7 @@ my @cases = (
       'https://perladvent.org/2025/card.png' ],
     [ 'src="b.png" data-og-image="https://example.com/x.png"', $default ],
     [ 'src="b.png" data-og-image="https://perladvent.org.evil.example/x.png"', $default ],
+    [ 'src="b.png" data-og-image="http://perladvent.org/2025/card.png"', $default ],
 );
 
 my $articles = $tmp->child('articles');
@@ -53,6 +54,7 @@ for my $day ( 1 .. @cases ) {
     my ( $attrs, $want ) = @{ $cases[ $day - 1 ] };
     my $dom = Mojo::DOM->new( $out->child( sprintf '2026-12-%02d.html', $day )->slurp_utf8 );
     is $dom->at('meta[property="og:image"]')->attr('content'), $want, "og:image for <img $attrs>";
+    is $dom->at('meta[name="twitter:image"]')->attr('content'), $want, "twitter:image for <img $attrs>";
 }
 
 done_testing;
