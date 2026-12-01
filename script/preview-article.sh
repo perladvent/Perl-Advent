@@ -102,5 +102,5 @@ sed 's|^article_dir.*|article_dir = .preview|' "$YEAR/advent.ini" > "$PREVIEW_IN
 PORT="${PORT:-8026}"
 echo
 echo "Built $OUT/ from $ARTICLE."
-echo "Open:  http://127.0.0.1:$PORT/$YEAR/$YEAR-12-01.html"
+echo "Open:  http://${PREVIEW_HOST:-127.0.0.1}:$PORT/$YEAR/$YEAR-12-01.html"
 echo "Serve: http_this out --port $PORT --autoindex   (or: make preview ARTICLE=$ARTICLE)"
