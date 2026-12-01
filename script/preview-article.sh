@@ -68,10 +68,11 @@ mkdir -p "$PREVIEW_DIR"
 cp "$ARTICLE" "$PREVIEW_DIR/$YEAR-12-01.pod"
 
 # --- Stage referenced images into share/static --------------------------------
-# Look for each referenced file beside the article and in a static/ subdir next
-# to it (the fixture layout, e.g. 2026/uat-fixtures/static/). Remember exactly
-# which files we add so cleanup removes only those (never a real asset). If a
-# file already exists in share/static, leave it and use the real one.
+# Look for each referenced file (an img src, or a data-og-image share card)
+# beside the article and in a static/ subdir next to it (the fixture layout,
+# e.g. 2026/uat-fixtures/static/). Remember exactly which files we add so
+# cleanup removes only those (never a real asset). If a file already exists
+# in share/static, leave it and use the real one.
 while IFS= read -r base; do
     [[ -n "$base" ]] || continue
     src=""
@@ -85,7 +86,7 @@ while IFS= read -r base; do
         cp "$src" "$STATIC/$base"
         COPIED+=("$base")
     fi
-done < <(grep -oE 'src="[^"]+"' "$ARTICLE" | sed -E 's/^src="//; s/"$//' | xargs -n1 basename 2>/dev/null | sort -u)
+done < <(grep -oE '(src|data-og-image)="[^"]+"' "$ARTICLE" | sed -E 's/^[a-z-]+="//; s/"$//' | xargs -n1 basename 2>/dev/null | sort -u)
 
 # --- Render 2026 ----------------------------------------------------------------
 # advent.ini's article_dir wins over the --article-dir flag, so render from a
