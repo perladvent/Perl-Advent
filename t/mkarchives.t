@@ -8,16 +8,17 @@ use Test::More;
 use File::Temp qw(tempdir);
 use File::Spec;
 use FindBin;
+use Mojo::DOM;
 
 # Run mkarchives with the repo root as cwd (it reads archives.yaml from
-# there), silence its output, and return the raw wait status ($?).
+# there), send its STDERR to $err_file, and return the raw wait status ($?).
 sub run_in_repo {
-    my ( $repo, @cmd ) = @_;
+    my ( $repo, $err_file, @cmd ) = @_;
     my $pid = fork // die "fork failed: $!";
     if ( $pid == 0 ) {
         chdir $repo or die "chdir: $!";
         open STDOUT, '>', File::Spec->devnull;
-        open STDERR, '>', File::Spec->devnull;
+        open STDERR, '>', $err_file;
         exec @cmd;
         exit 127;
     }
@@ -25,40 +26,76 @@ sub run_in_repo {
     return $?;
 }
 
+sub slurp {
+    my ($path) = @_;
+    open my $fh, '<', $path or return;
+    local $/;
+    return scalar <$fh>;
+}
+
 my $repo = "$FindBin::Bin/..";
 my $out  = tempdir( 'mkarchives-XXXXXX', TMPDIR => 1, CLEANUP => 1 );
+my $err  = "$out/stderr.txt";
 
-my $rc = run_in_repo( $repo, $^X, 'mkarchives', $out );
-is( $rc, 0, 'mkarchives exited cleanly' ) or diag "rc=$rc";
+my $rc = run_in_repo( $repo, $err, $^X, 'mkarchives', $out );
+is( $rc, 0, 'mkarchives exited cleanly' )
+    or diag "rc=$rc\n", slurp($err) // '';
 
-my %titles;
-for my $file (
-    qw( archives.html archives-AZ.html archives-Yd.html archives-author.html ))
-{
+# Each page's title must name what that page lists, so swapping two titles
+# fails even though all four would still be distinct.
+my %page = (
+    'archives.html'        => qr/all years/i,
+    'archives-AZ.html'     => qr/alphabetical/i,
+    'archives-Yd.html'     => qr/chronological/i,
+    'archives-author.html' => qr/author/i,
+);
+
+my ( %titles, %descriptions );
+for my $file ( sort keys %page ) {
     subtest $file => sub {
-        my $path = "$out/$file";
-        open my $fh, '<', $path or do { fail("open $path: $!"); return };
-        my $html = do { local $/; <$fh> };
-        close $fh;
+        my $html = slurp("$out/$file");
+        ok( defined $html, "read $file" ) or return;
 
-        like( $html, qr/\A<!DOCTYPE html>/, 'starts with HTML5 doctype' );
-        like( $html, qr/<html lang="en">/,   'has <html lang="en">' );
-        like( $html, qr/<meta charset="utf-8">/, 'has charset meta' );
-        like(
-            $html,
-            qr/<meta name="viewport" content="width=device-width, initial-scale=1\.0">/,
-            'has viewport meta'
-        );
+        like( $html, qr/\A<!DOCTYPE html>/i, 'starts with HTML5 doctype' );
 
-        my @titles = $html =~ m{<title>(.*?)</title>}gs;
-        is( scalar @titles, 1, 'exactly one <title>' );
-        $titles{$file} = $titles[0];
+        my $dom  = Mojo::DOM->new($html);
+        my $head = $dom->at('html > head');
+        ok( $head, '<head> present' ) or return;
+
+        is( $dom->at('html')->attr('lang'), 'en', 'html lang=en' );
+        is( lc( $head->at('meta[charset]')->attr('charset') // q{} ),
+            'utf-8', 'charset meta in head' );
+
+        my $vp = $head->find('meta[name="viewport"]');
+        is( $vp->size, 1, 'exactly one viewport meta, in head' );
+        like( $vp->first->attr('content') // q{},
+            qr/\bwidth=device-width\b/, 'viewport sets device width' );
+
+        my $t = $head->find('title');
+        is( $t->size, 1, 'exactly one title, in head' );
+        is( $dom->find('title')->size, 1, 'no stray title outside head' );
+        my $title = $t->first->text;
+        like( $title, qr/\APerl Advent Calendar Archives — \S/,
+            'title keeps brand prefix and em dash' );
+        like( $title, $page{$file}, 'title names this page' );
+        $titles{$file} = $title;
+
+        is( $head->at('link[rel="canonical"]')->attr('href'),
+            "https://perladvent.org/$file", 'canonical points at this page' );
+
+        my $desc = $head->at('meta[name="description"]');
+        ok( $desc && ( $desc->attr('content') // q{} ) =~ /\S/,
+            'non-empty meta description' );
+        $descriptions{$file} = $desc && $desc->attr('content');
     };
 }
 
-my %seen;
-$seen{$_}++ for grep {defined} values %titles;
-is( scalar keys %seen, 4, 'all four pages have distinct titles' )
-    or diag explain \%titles;
+for ( [ titles => \%titles ], [ descriptions => \%descriptions ] ) {
+    my ( $what, $by_file ) = @$_;
+    my %seen;
+    $seen{$_}++ for grep {defined} values %$by_file;
+    is( scalar keys %seen, scalar keys %page, "all pages have distinct $what" )
+        or diag explain $by_file;
+}
 
 done_testing();
