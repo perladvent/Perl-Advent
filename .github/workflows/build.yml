@@ -6,7 +6,11 @@ on:
     branches:
       - 'main'
   schedule:
+    # Each day's door opens at midnight UTC. GitHub often starts scheduled
+    # runs late, sometimes by hours, or skips them, so the later runs are
+    # backups. Rebuilding again on the same day does no harm.
     - cron: '0 0 1-27 12 *'  # December 1-27 (usually 1-25)
+    - cron: '0 1,3 1-27 12 *'  # Backups for a late or skipped midnight run
     - cron: '0 0 1 2 *'      # Feb 1 (replace placeholder screen)
   workflow_dispatch:
 
@@ -58,6 +62,16 @@ jobs:
         uses: actions/upload-pages-artifact@v5
         with:
           path: 'out-ci'
+      # deploy-pages sometimes looks up the artifact moments after it was
+      # uploaded and finds nothing ("No artifacts named github-pages"). Give
+      # it one more try after a pause.
       - name: 🚀 Deploy to GitHub Pages
         id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+      - name: ⏳ Wait before retrying the deploy
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 30
+      - name: 🚀 Deploy to GitHub Pages (retry)
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v5
