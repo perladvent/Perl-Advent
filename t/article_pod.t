@@ -43,12 +43,14 @@ unless( @ARGV ) {
 	}
 
 foreach my $path ( @ARGV ) {
-	my( $header, $pod ) = split_text( read_text($path) )->@*;
+	my $text = read_text($path);
+	my( $header, $pod ) = split_text( $text )->@*;
 
 	subtest $path => sub {
 		subtest "header for $path" => sub { check_header( $header ) };
 		subtest "pod for $path"	   => sub { check_pod( $pod ) };
 		subtest "pod strict for $path" => sub { check_pod_strict( $pod ) };
+		subtest "iframe allow for $path" => sub { check_iframe_allow( $text ) };
 		};
 	}
 
@@ -118,6 +120,16 @@ sub check_pod_strict ( $pod ) {
 	}
 
 	return $ok;
+	}
+
+# YouTube's stock embed grants sensor and clipboard access that playback never needs
+sub check_iframe_allow ( $text ) {
+	my @bad = grep {
+		/\ballow\s*=\s*["']?[^"'>]*\b(?:clipboard-write|accelerometer|gyroscope|web-share)\b/i
+		} $text =~ /(<iframe\b[^>]*>)/gi;
+
+	ok( !@bad, "iframes grant no unneeded permissions" );
+	diag( "$_\nUse allow=\"encrypted-media; picture-in-picture\" plus allowfullscreen" ) for @bad;
 	}
 
 sub read_text ( $path ) {
