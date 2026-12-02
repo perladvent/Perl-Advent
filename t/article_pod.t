@@ -122,13 +122,15 @@ sub check_pod_strict ( $pod ) {
 	return $ok;
 	}
 
-# YouTube's stock embed grants sensor and clipboard access that playback never needs
+# Embeds need only playback features; an allowlist also catches what YouTube's stock snippet adds next
 sub check_iframe_allow ( $text ) {
+	state %playback = map { $_ => 1 } qw( encrypted-media picture-in-picture fullscreen );
 	my @bad = grep {
-		/\ballow\s*=\s*["']?[^"'>]*\b(?:clipboard-write|accelerometer|gyroscope|web-share)\b/i
+		my ( $allow ) = /\ballow\s*=\s*(?|"([^"]*)"|'([^']*)'|([^\s>]+))/i;
+		grep { !$playback{ lc( ( split ' ' )[0] ) } } grep { /\S/ } split /;/, $allow // '';
 		} $text =~ /(<iframe\b[^>]*>)/gi;
 
-	ok( !@bad, "iframes grant no unneeded permissions" );
+	ok( !@bad, "iframe allow= lists only playback features" );
 	diag( "$_\nUse allow=\"encrypted-media; picture-in-picture\" plus allowfullscreen" ) for @bad;
 	}
 
