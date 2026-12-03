@@ -6,7 +6,6 @@ This document describes how to use Docker to build and preview the Perl Advent C
 
 The Docker setup provides a containerized environment with all dependencies pre-installed, making it easy to:
 - Preview articles locally without installing Perl dependencies
-- Generate screenshots in CI
 - Ensure consistent builds across different environments
 
 ## Architecture
@@ -217,20 +216,6 @@ Both workflows use GitHub Actions cache (`type=gha`) to share Docker layers betw
 ```
 
 The key difference in CI is that we need to copy the built site from the Docker volume to the host filesystem so GitHub Actions can upload it as an artifact.
-
-### Screenshot Generation
-
-If you need to generate screenshots in CI:
-
-```yaml
-- name: Start web server
-  run: docker compose up -d perl-advent-server
-- name: Generate screenshot
-  run: |
-    # Your screenshot commands here (e.g., using Playwright)
-- name: Stop server
-  run: docker compose down
-```
 
 Since CI environments are ephemeral, the named volume will be automatically cleaned up after each run.
 
