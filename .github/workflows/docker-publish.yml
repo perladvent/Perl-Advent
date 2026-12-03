@@ -1,0 +1,68 @@
+---
+name: Publish Docker image
+
+# Builds the site-building image (Dockerfile) and pushes it to GHCR as
+# ghcr.io/perladvent/perl-advent. Run it by hand from the Actions tab.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-publish-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    if: github.repository == 'perladvent/Perl-Advent'
+    name: Build and push image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: 🔑 Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # CI pulls the deps-* tag (see .github/actions/docker-image).
+      - name: 🔢 Compute build-inputs tag
+        id: deps
+        run: echo "tag=$(script/ci/docker-deps-tag.sh)" >> "$GITHUB_OUTPUT"
+
+      # "latest" goes on default-branch builds only; every build also gets
+      # the build-inputs tag, the branch name and the short commit SHA.
+      - name: 🏷️ Compute image tags
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/perladvent/perl-advent
+          tags: |
+            type=raw,value=${{ steps.deps.outputs.tag }}
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=ref,event=branch
+            type=sha
+
+      - name: 🐳 Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          # perldocker/perl-tester ships amd64 only.
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
