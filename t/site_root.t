@@ -92,8 +92,8 @@ subtest 'root feed' => sub {
 
     for my $page ( ['in-season.html'], [qw( 2026 share templates page.mhtml )] ) {
         my $dom = Mojo::DOM->new( slurp(@$page) );
-        ok $dom->find('link[rel=alternate][type="application/atom+xml"]')
-            ->grep( sub { $_->attr('href') eq '/atom.xml' } )->size,
+        is $dom->at('link[rel=alternate][type="application/atom+xml"]')->attr('href'),
+            '/atom.xml',
             "$page->[-1] advertises the root feed";
     }
 
@@ -137,6 +137,7 @@ XML
         my $err = `$script $out 2>&1`;
         isnt $?, 0, "fails on a feed with $msg";
         like $err, qr/\Q$msg\E/, '... and says why';
+        ok !$out->child('atom.xml.tmp')->exists, '... and leaves no temp file';
     }
     is $out->child('RSS.xml')->slurp_utf8,  $xml, 'and keeps the last good RSS.xml';
     is $out->child('atom.xml')->slurp_utf8, $xml, 'and the last good atom.xml';
@@ -151,6 +152,8 @@ subtest 'coming-soon feed' => sub {
     like slurp( 'script', 'uat-preview.sh' ),
         qr{^script/coming-soon-feed\.sh "\$YEAR" "\$OUT"$}m,
         'uat-preview.sh swaps in the static feed';
+    like slurp( 'script', 'uat-preview.sh' ), qr{^script/root-feed\.sh out$}m,
+        'uat-preview.sh publishes the root feed';
 
     my %ini = slurp( '2026', 'advent.ini' ) =~ /^(\w+)\s*=\s*(.*?)\s*$/mg;
     my $script = $root->child( 'script', 'coming-soon-feed.sh' );

@@ -22,6 +22,8 @@ if [[ $# -ne 1 ]]; then
     exit 2
 fi
 out="$1"
+# The perl rewrite can die after the redirect created the temp file.
+trap 'rm -f "$out/atom.xml.tmp"' EXIT
 
 shopt -s nullglob
 feeds=("$out"/[0-9][0-9][0-9][0-9]/atom.xml)
