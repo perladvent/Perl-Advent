@@ -1,0 +1,83 @@
+---
+name: Publish Docker image
+
+# Builds the site-building image (Dockerfile) and pushes it to GHCR as
+# ghcr.io/perladvent/perl-advent. Run it by hand from the Actions tab, on main:
+# CI, including the Pages deploy, pulls the deps-* tag. The branch check below
+# stops accidental publishes from a branch; it is not a security boundary,
+# since a branch can edit this file before dispatching it.
+#
+# Re-run it after changing the Dockerfile, .dockerignore, cpanfile or an inc/
+# submodule (CI builds locally until then), and now and again to pick up a
+# newer base image and CPAN releases, which the deps-* tag does not track.
+# It builds without any cache, so every run starts from the current base image.
+#
+# CI pulls without a login when the package is public. A new package starts
+# private; set its visibility under the org's Packages settings.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: >-
+      github.repository == 'perladvent/Perl-Advent'
+      && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    name: Build and push image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      # .dockerignore already drops .git; not persisting the token means
+      # the Dockerfile's final COPY . . can't bake it into a layer either way.
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: 🔑 Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # CI pulls the deps-* tag (see .github/actions/docker-image).
+      - name: 🔢 Compute build-inputs tag
+        id: deps
+        run: echo "tag=$(script/ci/docker-deps-tag.sh)" >> "$GITHUB_OUTPUT"
+
+      - name: 🏷️ Compute image tags
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/perladvent/perl-advent
+          tags: |
+            type=raw,value=${{ steps.deps.outputs.tag }}
+            type=raw,value=latest
+            type=sha
+
+      - name: 🐳 Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          # perldocker/perl-tester ships amd64 only.
+          platforms: linux/amd64
+          push: true
+          # A clean build: the GHA cache is shared with every CI run, and
+          # this image ends up in the Pages deploy.
+          pull: true
+          no-cache: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
