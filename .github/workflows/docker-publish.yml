@@ -2,12 +2,15 @@
 name: Publish Docker image
 
 # Builds the site-building image (Dockerfile) and pushes it to GHCR as
-# ghcr.io/perladvent/perl-advent. Run it by hand from the Actions tab, on main
-# only: CI pulls the deps-* tag, so a branch must not be able to replace it.
+# ghcr.io/perladvent/perl-advent. Run it by hand from the Actions tab, on main:
+# CI, including the Pages deploy, pulls the deps-* tag. The branch check below
+# stops accidental publishes from a branch; it is not a security boundary,
+# since a branch can edit this file before dispatching it.
 #
 # Re-run it after changing the Dockerfile, .dockerignore, cpanfile or an inc/
 # submodule (CI builds locally until then), and now and again to pick up a
 # newer base image and CPAN releases, which the deps-* tag does not track.
+# It builds without any cache, so every run starts from the current base image.
 #
 # CI pulls without a login when the package is public. A new package starts
 # private; set its visibility under the org's Packages settings.
@@ -72,7 +75,9 @@ jobs:
           # perldocker/perl-tester ships amd64 only.
           platforms: linux/amd64
           push: true
+          # A clean build: the GHA cache is shared with every CI run, and
+          # this image ends up in the Pages deploy.
+          pull: true
+          no-cache: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
