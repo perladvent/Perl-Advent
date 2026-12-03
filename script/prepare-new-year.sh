@@ -28,6 +28,7 @@ perl -pi -e "s/$PREVIOUS_YEAR/$NEW_YEAR/g" \
     in-season.html \
     README.md \
     script/build-site.sh \
+    script/docker-preview.sh \
     script/stats.sh \
     "$NEW_YEAR/advent.ini"
 
