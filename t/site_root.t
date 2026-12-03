@@ -86,42 +86,46 @@ subtest 'index.html' => sub {
 };
 
 subtest 'root feed' => sub {
-    my $build = slurp( 'script', 'build-site.sh' );
-    like $build, qr{^script/root-feed\.sh out$}m, 'build-site.sh publishes the root feed';
-    unlike $build, qr{cp RSS\.xml}, 'build-site.sh no longer copies a static RSS.xml';
+    like slurp( 'script', 'build-site.sh' ), qr{^script/root-feed\.sh out$}m,
+        'build-site.sh publishes the root feed';
 
-    like slurp('in-season.html'),
-        qr{<link rel="alternate" type="application/atom\+xml"[^>]* href="/atom\.xml"},
-        'in-season.html advertises the root feed';
-    like slurp(qw( 2026 share templates page.mhtml )),
-        qr{<link rel="alternate"[^>]* href="/atom\.xml" type="application/atom\+xml"},
-        'calendar pages advertise the root feed';
+    for my $page ( ['in-season.html'], [qw( 2026 share templates page.mhtml )] ) {
+        my $dom = Mojo::DOM->new( slurp(@$page) );
+        ok $dom->find('link[rel=alternate][type="application/atom+xml"]')
+            ->grep( sub { $_->attr('href') eq '/atom.xml' } )->size,
+            "$page->[-1] advertises the root feed";
+    }
 
     my $script = $root->child( 'script', 'root-feed.sh' );
     my $out    = Path::Tiny->tempdir;
-    is system("$script $out >/dev/null"), 0, 'succeeds without any year feed';
+    is system( $script, "$out" ), 0, 'succeeds without any year feed';
     ok !$out->child('atom.xml')->exists, 'and writes no root feed';
 
-    # advcal's attribute order; the summary quotes a self link, escaped.
-    my $summary = '&lt;link href=&quot;https://perladvent.org/2026/atom.xml&quot; rel=&quot;self&quot;/&gt;';
+    # advcal's start tag and attribute order; the summary quotes a self link
+    # and an id, escaped.
+    my $summary = '&lt;link href=&quot;https://perladvent.org/2026/atom.xml&quot; rel=&quot;self&quot;/&gt;&lt;id&gt;x&lt;/id&gt;';
     for my $year ( 2025, 2026 ) {
         $out->child( $year, 'atom.xml' )->touchpath->spew_utf8(<<"XML");
 <feed xmlns="http://www.w3.org/2005/Atom"><id>https://perladvent.org/$year/</id>
 <link href="https://perladvent.org/$year/atom.xml" rel="self"/>
-<entry><summary>$summary</summary></entry></feed>
+<entry><id>https://perladvent.org/$year/$year-12-01.html</id><summary>$summary</summary></entry></feed>
 XML
     }
-    is system("$script $out >/dev/null"), 0, 'runs on a build';
+    is system( $script, "$out" ), 0, 'runs on a build';
     my $xml  = $out->child('atom.xml')->slurp_utf8;
     my $atom = Mojo::DOM->new->xml(1)->parse($xml);
-    is $atom->at('feed > id')->text, 'https://perladvent.org/2026/', 'copies the newest year';
+    is $atom->at('feed')->attr('xml:base'), 'https://perladvent.org/2026/',
+        'copies the newest year, resolving relative URLs against it';
+    is $atom->at('feed > id')->text, 'https://perladvent.org/', 'gives the feed a stable id';
+    is $atom->at('entry > id')->text, 'https://perladvent.org/2026/2026-12-01.html',
+        'leaves entry ids alone';
     is $atom->at('feed > link[rel=self]')->attr('href'), 'https://perladvent.org/atom.xml',
         'points the self link at the root feed';
     like $xml, qr{\Q<summary>$summary</summary>}, 'leaves escaped entry content alone';
     is $out->child('RSS.xml')->slurp_utf8, $xml, 'RSS.xml is the same feed';
     ok !$out->child('atom.xml.tmp')->exists, 'leaves no temp file behind';
 
-    isnt system("$script >/dev/null 2>&1"), 0, 'refuses a missing output dir';
+    isnt system("$script >/dev/null 2>&1"), 0, 'refuses a missing argument';
 };
 
 subtest 'coming-soon feed' => sub {

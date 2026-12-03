@@ -7,6 +7,10 @@
 # The newest built year is the current calendar from February to December, and
 # still last year's in January until prepare-new-year.sh adds the new year.
 #
+# Three rewrites, all at feed level: the self link points at the root feed; the
+# id is the site root, as a feed id must not change when the year does; and
+# xml:base is the year's URL, so relative image URLs in summaries still resolve.
+#
 # Usage: script/root-feed.sh OUTPUT_DIR
 #   Run it after every year has been built into OUTPUT_DIR/YEAR. A build
 #   without any year feed (e.g. a single year from 2000-2010) is left alone.
@@ -25,11 +29,14 @@ if [[ ${#feeds[@]} -eq 0 ]]; then
     exit 0
 fi
 # Globs expand sorted, so the last match is the newest year.
-newest="${feeds[-1]}"
+newest="${feeds[${#feeds[@]}-1]}"
+year="$(basename "$(dirname "$newest")")"
 
-# Only the feed's own self link moves; entry summaries are entity-escaped, so
-# the first raw <link rel="self"> is the feed's.
-perl -0777 -pe '
+# Entry summaries are entity-escaped, so the first raw <feed>, <id> and
+# <link rel="self"> are the feed's own; entries follow them.
+YEAR="$year" perl -0777 -pe '
+    s{<feed\b}{<feed xml:base="https://perladvent.org/$ENV{YEAR}/"};
+    s{<id>[^<]*</id>}{<id>https://perladvent.org/</id>};
     s{<link\b[^>]*\brel="self"[^>]*>}{
         (my $link = $&) =~ s{\bhref="[^"]*"}{href="https://perladvent.org/atom.xml"};
         $link
