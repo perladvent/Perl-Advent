@@ -77,6 +77,7 @@ subtest 'index.html' => sub {
 
     is $dom->at('link[rel=alternate][type="application/atom+xml"]')->attr('href'),
         '/atom.xml', 'advertises the root feed';
+    is $dom->at('a#feed')->attr('href'), '/atom.xml', 'links readers to the root feed';
     is $dom->at('link[rel=canonical]')->attr('href'), 'https://perladvent.org/',
         'declares the bare root as canonical';
     like $dom->at('meta[name=description]')->attr('content'), qr/\S/, 'has a description';
@@ -125,6 +126,10 @@ XML
     is $out->child('RSS.xml')->slurp_utf8, $xml, 'RSS.xml is the same feed';
     ok !$out->child('atom.xml.tmp')->exists, 'leaves no temp file behind';
 
+    $out->child( 2027, 'atom.xml' )->touchpath->spew_utf8('<feed><entry/></feed>');
+    isnt system("$script $out >/dev/null 2>&1"), 0, 'fails on a feed it cannot rewrite';
+    is $out->child('RSS.xml')->slurp_utf8, $xml, 'and keeps the last good feed';
+
     isnt system("$script >/dev/null 2>&1"), 0, 'refuses a missing argument';
 };
 
@@ -138,7 +143,8 @@ subtest 'coming-soon feed' => sub {
 
     my %ini = slurp( '2026', 'advent.ini' ) =~ /^(\w+)\s*=\s*(.*?)\s*$/mg;
     my $script = $root->child( 'script', 'coming-soon-feed.sh' );
-    my $out    = Path::Tiny->tempdir;
+    my $tmp    = Path::Tiny->tempdir;
+    my $out    = $tmp->child(2026)->mkdir;
     my $feed   = $out->child('atom.xml');
 
     # What advcal writes before its start_date, trimmed to the parts that matter.
@@ -163,6 +169,14 @@ XML
         'Year 27 of The Perl Advent Calendar opens on December 1st', 'counts the year from 2000';
     unlike $atom->all_text, qr{\b\d+ days?\b}, 'has no countdown that would change between builds';
     ok !$out->child('atom.xml.tmp')->exists, 'leaves no temp file behind';
+
+    is system( $root->child( 'script', 'root-feed.sh' ), "$tmp" ), 0,
+        'root-feed.sh runs on the coming-soon feed';
+    $atom = Mojo::DOM->new->xml(1)->parse( $tmp->child('atom.xml')->slurp_utf8 );
+    is $atom->at('feed')->attr('xml:base'), $ini{uri}, 'which gets the year as xml:base';
+    is $atom->at('feed > id')->text, 'https://perladvent.org/', 'and the stable id';
+    is $atom->at('feed > link[rel=self]')->attr('href'), 'https://perladvent.org/atom.xml',
+        'and the root self link';
 
     my $open = <<"XML";
 <feed xmlns="http://www.w3.org/2005/Atom"><id>$ini{uri}</id>

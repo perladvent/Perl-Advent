@@ -33,14 +33,17 @@ newest="${feeds[${#feeds[@]}-1]}"
 year="$(basename "$(dirname "$newest")")"
 
 # Entry summaries are entity-escaped, so the first raw <feed>, <id> and
-# <link rel="self"> are the feed's own; entries follow them.
+# <link rel="self"> are the feed's own; entries follow them. A rewrite that
+# matches nothing means advcal's feed changed shape, so fail the build.
 YEAR="$year" perl -0777 -pe '
-    s{<feed\b}{<feed xml:base="https://perladvent.org/$ENV{YEAR}/"};
-    s{<id>[^<]*</id>}{<id>https://perladvent.org/</id>};
+    s{<feed\b}{<feed xml:base="https://perladvent.org/$ENV{YEAR}/"}
+        or die "root-feed.sh: no <feed> in $ARGV\n";
+    s{<id>[^<]*</id>}{<id>https://perladvent.org/</id>}
+        or die "root-feed.sh: no <id> in $ARGV\n";
     s{<link\b[^>]*\brel="self"[^>]*>}{
         (my $link = $&) =~ s{\bhref="[^"]*"}{href="https://perladvent.org/atom.xml"};
         $link
-    }e
+    }e or die "root-feed.sh: no self link in $ARGV\n";
 ' "$newest" >"$out/atom.xml.tmp"
 cp "$out/atom.xml.tmp" "$out/RSS.xml"
 mv "$out/atom.xml.tmp" "$out/atom.xml"
