@@ -97,7 +97,7 @@ done
 
 # Root pages, including 404.html (GitHub Pages serves it for unknown paths).
 cp ./*.html out/
-cp RSS.xml out/
+script/root-feed.sh out
 # Custom domain for GitHub Pages, so it survives a Pages settings reset.
 cp CNAME out/
 cp -R images out/

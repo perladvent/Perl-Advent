@@ -207,7 +207,8 @@ Example:
    - Run `advcal -c advent.ini -o ../out/YEAR --https` to generate HTML
    - When advcal wrote its pre-season feed, `script/coming-soon-feed.sh` swaps
      in the static `coming-soon.atom.xml` (see the script's header)
-3. Copy root assets (images, CSS, HTML)
+3. Copy root assets (images, CSS, HTML); `script/root-feed.sh` copies the
+   newest year's feed to `out/atom.xml` and `out/RSS.xml` (the stable feed URL)
 4. Convert Markdown docs to HTML
 
 ### Configuration Files

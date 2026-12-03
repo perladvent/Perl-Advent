@@ -36,8 +36,8 @@ test.describe("welcome page", () => {
       const latest = page.locator("#latest");
       await expect(latest).toHaveAttribute("href", `/${year - 1}/`);
       await expect(latest).toHaveText(`The ${year - 1} calendar`);
-      await expect(page.locator("#feed")).toHaveAttribute("href", `/${year}/atom.xml`);
-      await expect(page.locator("#feed-alt")).toHaveAttribute("href", `/${year}/atom.xml`);
+      await expect(page.locator("#feed")).toHaveAttribute("href", "/atom.xml");
+      await expect(page.locator("#feed-alt")).toHaveAttribute("href", "/atom.xml");
       await expect(page.locator(".lede")).toHaveText(
         `Year ${year - 1999} of The Perl Advent Calendar opens on December 1st.`
       );
@@ -130,7 +130,7 @@ test.describe("welcome page", () => {
       const latest = page.locator("#latest");
       await expect(latest).toHaveAttribute("href", "/archives.html");
       await expect(latest).toHaveText("Latest calendar");
-      await expect(page.locator("#feed")).toHaveAttribute("href", "/2026/atom.xml");
+      await expect(page.locator("#feed")).toHaveAttribute("href", "/atom.xml");
       await expect(page.locator(".lede")).toHaveText(
         "The next year of The Perl Advent Calendar opens on December 1st."
       );

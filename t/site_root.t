@@ -75,16 +75,53 @@ subtest 'index.html' => sub {
     ok $url->{$_}, "links to $_"
         for qw( /archives.html /archives-AZ.html /FAQ-submit.html /FAQ.html /contact.html );
 
-    like $dom->at('link[rel=alternate][type="application/atom+xml"]')->attr('href'),
-        qr{^/\d{4}/atom\.xml$}, 'advertises the upcoming calendar feed';
+    is $dom->at('link[rel=alternate][type="application/atom+xml"]')->attr('href'),
+        '/atom.xml', 'advertises the root feed';
     is $dom->at('link[rel=canonical]')->attr('href'), 'https://perladvent.org/',
         'declares the bare root as canonical';
     like $dom->at('meta[name=description]')->attr('content'), qr/\S/, 'has a description';
     is $dom->at('meta[property="og:image"]')->attr('content'),
         'https://perladvent.org/2026/og-default.png', 'shares with the 2026 card image';
     ok -e $root->child(qw( 2026 share static og-default.png )), 'that image is in the build';
-    like slurp( 'script', 'prepare-new-year.sh' ), qr{atom\\\.xml.*index\.html}m,
-        'prepare-new-year.sh moves the feed link';
+};
+
+subtest 'root feed' => sub {
+    my $build = slurp( 'script', 'build-site.sh' );
+    like $build, qr{^script/root-feed\.sh out$}m, 'build-site.sh publishes the root feed';
+    unlike $build, qr{cp RSS\.xml}, 'build-site.sh no longer copies a static RSS.xml';
+
+    like slurp('in-season.html'),
+        qr{<link rel="alternate" type="application/atom\+xml"[^>]* href="/atom\.xml"},
+        'in-season.html advertises the root feed';
+    like slurp(qw( 2026 share templates page.mhtml )),
+        qr{<link rel="alternate"[^>]* href="/atom\.xml" type="application/atom\+xml"},
+        'calendar pages advertise the root feed';
+
+    my $script = $root->child( 'script', 'root-feed.sh' );
+    my $out    = Path::Tiny->tempdir;
+    is system("$script $out >/dev/null"), 0, 'succeeds without any year feed';
+    ok !$out->child('atom.xml')->exists, 'and writes no root feed';
+
+    # advcal's attribute order; the summary quotes a self link, escaped.
+    my $summary = '&lt;link href=&quot;https://perladvent.org/2026/atom.xml&quot; rel=&quot;self&quot;/&gt;';
+    for my $year ( 2025, 2026 ) {
+        $out->child( $year, 'atom.xml' )->touchpath->spew_utf8(<<"XML");
+<feed xmlns="http://www.w3.org/2005/Atom"><id>https://perladvent.org/$year/</id>
+<link href="https://perladvent.org/$year/atom.xml" rel="self"/>
+<entry><summary>$summary</summary></entry></feed>
+XML
+    }
+    is system("$script $out >/dev/null"), 0, 'runs on a build';
+    my $xml  = $out->child('atom.xml')->slurp_utf8;
+    my $atom = Mojo::DOM->new->xml(1)->parse($xml);
+    is $atom->at('feed > id')->text, 'https://perladvent.org/2026/', 'copies the newest year';
+    is $atom->at('feed > link[rel=self]')->attr('href'), 'https://perladvent.org/atom.xml',
+        'points the self link at the root feed';
+    like $xml, qr{\Q<summary>$summary</summary>}, 'leaves escaped entry content alone';
+    is $out->child('RSS.xml')->slurp_utf8, $xml, 'RSS.xml is the same feed';
+    ok !$out->child('atom.xml.tmp')->exists, 'leaves no temp file behind';
+
+    isnt system("$script >/dev/null 2>&1"), 0, 'refuses a missing output dir';
 };
 
 subtest 'coming-soon feed' => sub {
