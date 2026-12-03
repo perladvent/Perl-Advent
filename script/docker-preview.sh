@@ -18,7 +18,8 @@ serve=""
 [[ -f "${ARTICLE:-}" ]] || { echo "error: no such file: ${ARTICLE:-}" >&2; exit 1; }
 
 rc=0
-[[ -z "$serve" ]] || bash script/build-site.sh || rc=$?
+# The preview only renders 2026, so skip the other years (slow under emulation).
+[[ -z "$serve" ]] || bash script/build-site.sh --single-year 2026 || rc=$?
 [[ $rc -ne 0 ]] || bash script/preview-article.sh "$ARTICLE" || rc=$?
 if [[ -n "${HOST_UID_GID:-}" ]]; then
     chown -R -- "$HOST_UID_GID" out || echo "warning: could not chown out/" >&2

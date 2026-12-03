@@ -1,4 +1,6 @@
-FROM perldocker/perl-tester:5.40
+# perl-tester ships amd64 only. Pin it here too: without buildx, Compose's
+# `platform:` doesn't reach the classic builder's base-image pull.
+FROM --platform=linux/amd64 perldocker/perl-tester:5.40
 
 # Install system dependencies
 RUN apt-get update && apt-get install -y vim git
