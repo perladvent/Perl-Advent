@@ -126,9 +126,20 @@ XML
     is $out->child('RSS.xml')->slurp_utf8, $xml, 'RSS.xml is the same feed';
     ok !$out->child('atom.xml.tmp')->exists, 'leaves no temp file behind';
 
-    $out->child( 2027, 'atom.xml' )->touchpath->spew_utf8('<feed><entry/></feed>');
-    isnt system("$script $out >/dev/null 2>&1"), 0, 'fails on a feed it cannot rewrite';
-    is $out->child('RSS.xml')->slurp_utf8, $xml, 'and keeps the last good feed';
+    # Each fixture lacks only the element its rewrite needs.
+    for my $case (
+        [ 'no <feed>',    '<rss><id>x</id><link rel="self" href="x"/></rss>' ],
+        [ 'no <id>',      '<feed><link rel="self" href="x"/></feed>' ],
+        [ 'no self link', '<feed><id>x</id></feed>' ],
+    ) {
+        my ( $msg, $fixture ) = @$case;
+        $out->child( 2027, 'atom.xml' )->touchpath->spew_utf8($fixture);
+        my $err = `$script $out 2>&1`;
+        isnt $?, 0, "fails on a feed with $msg";
+        like $err, qr/\Q$msg\E/, '... and says why';
+    }
+    is $out->child('RSS.xml')->slurp_utf8,  $xml, 'and keeps the last good RSS.xml';
+    is $out->child('atom.xml')->slurp_utf8, $xml, 'and the last good atom.xml';
 
     isnt system("$script >/dev/null 2>&1"), 0, 'refuses a missing argument';
 };
