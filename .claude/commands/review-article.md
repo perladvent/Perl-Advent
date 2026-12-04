@@ -8,28 +8,11 @@ arguments:
 
 # Article Review Workflow
 
-You are helping to review and edit a Perl Advent Calendar article. Follow this workflow step-by-step:
+You are helping to review and edit a Perl Advent Calendar article. The PR branch should
+already be checked out in the current directory (e.g. with `gh pr checkout {NUMBER}`).
+Follow this workflow step-by-step:
 
-## Step 1: Setup Worktree and Checkout PR
-
-1. Extract the PR number from the command arguments
-2. Create a worktree in `.worktrees/review-pr-{NUMBER}`:
-   ```bash
-   git worktree add .worktrees/review-pr-{NUMBER}
-   ```
-3. Change to the worktree directory
-4. Checkout the PR (this automatically sets up remote tracking to author's fork):
-   ```bash
-   gh pr checkout {NUMBER}
-   ```
-5. Verify remote tracking is set correctly:
-   ```bash
-   git status
-   git remote -v
-   ```
-   Display the current branch name and remote it's tracking so the user knows where pushes will go
-
-## Step 2: Identify the Article
+## Step 1: Identify the Article
 
 1. Use `gh pr diff {NUMBER}` to find which article file(s) were added or modified
 2. Identify the main article file (usually in `YYYY/incoming/*.pod` or `YYYY/articles/*.pod`)
@@ -41,7 +24,7 @@ You are helping to review and edit a Perl Advent Calendar article. Follow this w
    - File location
    - Word count
 
-## Step 3: Analyze the Article
+## Step 2: Analyze the Article
 
 Perform a comprehensive review checking for:
 
@@ -80,7 +63,7 @@ Perform a comprehensive review checking for:
 - Image paths are correct
 - Alt text is present
 
-## Step 4: Present Issues Interactively
+## Step 3: Present Issues Interactively
 
 For each issue found:
 
@@ -105,30 +88,34 @@ For each issue found:
 
 3. **Keep track** of accepted/rejected changes
 
-## Step 5: Apply Approved Changes
+## Step 4: Apply Approved Changes
 
 For each accepted change:
 1. Use the Edit tool to apply the fix to the article file
 2. Confirm the change was applied successfully
 
-## Step 5a: Format Perl Code Blocks with perltidy
+## Step 4a: Format Perl Code Blocks with perltidy
 
-After applying all approved changes, format inline Perl code blocks:
+After applying all approved changes, format each `=begin perl` / `=end perl` block:
 
-1. Extract all `=begin perl` / `=end perl` code blocks from the article
-2. For each code block:
-   - Run the code through `perltidy` to ensure consistent formatting
-   - Use standard perltidy options (default settings)
-   - Replace the original code block with the tidied version
-3. Command to use:
+1. Copy the block's code lines (between `=begin perl` and `=end perl`, without the
+   surrounding blank lines) into a scratch file made with
+   `mktemp "${TMPDIR:-/tmp}/block.XXXXXX.pl"`.
+2. Note the block's common leading indent (usually 4 spaces) and remove it from
+   every line in the scratch file, so perltidy sees unindented code.
+3. Run perltidy with default settings:
    ```bash
-   # Extract code, run through perltidy, update article
-   perltidy --standard-output --standard-error-output
+   perltidy --standard-output --standard-error-output "$f"
    ```
-4. Note: Only format code blocks, not inline code examples in regular paragraphs
-5. Show the user which code blocks were reformatted and ask for confirmation before applying
+   If perltidy reports errors, leave that block unchanged and tell the user.
+4. Add the original indent back to every non-blank line of the output, so the
+   block stays valid POD verbatim text.
+5. Show the user each block whose tidied version differs from the original and
+   ask for confirmation, then replace it in the article with the Edit tool.
+6. Only format `=begin perl` blocks, not inline code in regular paragraphs or
+   blocks in other languages (e.g. `#!vim bash`).
 
-## Step 6: Summary and Next Steps
+## Step 5: Summary and Next Steps
 
 After reviewing all issues:
 
@@ -185,18 +172,6 @@ After reviewing all issues:
         git push
         ```
    e. Confirm the PR has been updated with the commit
-
-## Step 7: Cleanup (if requested)
-
-After successful commit/push (or if user wants to clean up):
-
-1. Ask if user wants to remove the worktree
-2. If yes:
-   ```bash
-   cd /Users/olaf/Documents/github/perladvent/Perl-Advent
-   git worktree remove .worktrees/review-pr-{NUMBER}
-   ```
-3. Confirm cleanup is complete
 
 ## Important Guidelines
 
