@@ -15,7 +15,7 @@ Follow this workflow step-by-step:
 ## Step 1: Identify the Article
 
 1. Use `gh pr diff {pr_number}` to find which article file(s) were added or modified
-2. Identify the main article file (usually in `YYYY/incoming/*.pod` or `YYYY/articles/*.pod`); later steps refer to its path as `{article_file}`
+2. Identify the main article file (usually in `YYYY/incoming/*.pod` or `YYYY/articles/*.pod`); later steps refer to its path as `{article_file}`. Review only this file; if the PR changes other `.pod` files, list them and tell the user they weren't reviewed
 3. Read the article file
 4. Display a brief summary:
    - Article title
@@ -84,7 +84,8 @@ For each issue found:
    - **Accept** - Apply this fix
    - **Reject** - Skip this fix
    - **Modify** - Let me suggest a different fix
-   - **Skip remaining** - Stop reviewing and show summary
+   - **Skip remaining** - Stop reviewing issues and go on to Step 4 and Step 4a,
+     then the summary
 
 3. **Keep track** of accepted/rejected changes
 
@@ -105,39 +106,42 @@ other languages (e.g. `#!vim bash`).
    `mktemp "${TMPDIR:-/tmp}/perltidy-XXXXXX"` and use the path it prints
    literally in later commands (shell variables don't persist between tool calls).
    Below, `<scratch-file>` is that path.
-2. Repeat steps a–e for each `=begin perl` block, overwriting the same scratch file
+2. Repeat steps i–v for each `=begin perl` block, overwriting the same scratch file
    each time:
-   a. Note the block's common leading indent. It varies between articles (0, 2
+   i. Note the block's common leading indent. It varies between articles (0, 2
       or 4 spaces, sometimes more), so record the block's actual indent rather
       than assuming one.
-   b. Write the block's code lines (between `=begin perl` and `=end perl`,
+   ii. Write the block's code lines (between `=begin perl` and `=end perl`,
       without the surrounding blank lines) to `<scratch-file>` with that indent
       removed, so perltidy sees unindented code.
-   c. Run perltidy with default settings (the repo has no `.perltidyrc`),
-      writing the tidied code to a separate file so the exit status can't mix
-      into it:
+   iii. Run perltidy from the repo root so it picks up the repo's `.perltidyrc`
+      (`-pbp -nst -se`), writing the tidied code to a separate file so the exit
+      status can't mix into it:
       ```bash
-      perltidy --standard-error-output -o <scratch-file>.out <scratch-file>; echo "exit=$?"
+      perltidy -o <scratch-file>.out <scratch-file>; echo "exit=$?"
       ```
       If the exit status is non-zero, leave that block unchanged, tell the user,
-      and move on to the next block.
-   d. Read `<scratch-file>.out` and add the block's original indent back to
+      and move on to the next block without reading `<scratch-file>.out` (it may
+      hold an earlier block's output).
+   iv. Read `<scratch-file>.out` and add the block's original indent back to
       every non-blank line, so the block stays valid POD verbatim text with
       unchanged indentation.
-   e. If the result differs from the original block, show both to the user and
+   v. If the result differs from the original block, show both to the user and
       ask for confirmation. If confirmed, replace the block in the article with
-      the Edit tool.
-3. Once, after the last block (including when blocks were skipped or errored):
-   `rm -f <scratch-file> <scratch-file>.out`.
+      the Edit tool. Include enough surrounding lines in `old_string` to make it
+      unique, since an article can repeat a block.
+3. Once, after the last block (including when blocks were skipped or errored, or
+   the step stopped early): `rm -f <scratch-file> <scratch-file>.out`.
 
 ## Step 5: Summary and Next Steps
 
 After reviewing all issues:
 
-1. Show summary:
+1. Show summary. X, Y and Z count Step 3 issues only; issues left unreviewed after
+   **Skip remaining** count in X only, and **Modify** results count as applied.
    - Total issues found: X
-   - Changes applied: Y (issues from Step 3 only)
-   - Changes rejected: Z (issues from Step 3 only)
+   - Changes applied: Y
+   - Changes rejected: Z
    - Code blocks reformatted by perltidy: N (blocks the user confirmed and you
      replaced; blocks that were unchanged, errored or declined don't count)
 
