@@ -5,10 +5,10 @@ use open qw(:std :encoding(UTF-8));
 use utf8;
 
 use Test::More;
-use File::Temp qw(tempdir);
 use File::Spec;
 use FindBin;
 use Mojo::DOM;
+use Path::Tiny qw( path );
 
 # Run mkarchives with the repo root as cwd (it reads archives.yaml from
 # there), send its STDERR to $err_file, and return the raw wait status ($?).
@@ -18,7 +18,7 @@ sub run_in_repo {
     if ( $pid == 0 ) {
         chdir $repo or die "chdir: $!";
         open STDOUT, '>', File::Spec->devnull;
-        open STDERR, '>', $err_file;
+        open STDERR, '>', "$err_file";
         exec @cmd;
         exit 127;
     }
@@ -26,20 +26,13 @@ sub run_in_repo {
     return $?;
 }
 
-sub slurp {
-    my ($path) = @_;
-    open my $fh, '<', $path or return;
-    local $/;
-    return scalar <$fh>;
-}
+my $repo = path($FindBin::Bin)->parent;
+my $out  = Path::Tiny->tempdir( TEMPLATE => 'mkarchives-XXXXXX' );
+my $err  = Path::Tiny->tempfile;
 
-my $repo = "$FindBin::Bin/..";
-my $out  = tempdir( 'mkarchives-XXXXXX', TMPDIR => 1, CLEANUP => 1 );
-my $err  = "$out/stderr.txt";
-
-my $rc = run_in_repo( $repo, $err, $^X, 'mkarchives', $out );
+my $rc = run_in_repo( $repo, $err, $^X, 'mkarchives', "$out" );
 is( $rc, 0, 'mkarchives exited cleanly' )
-    or diag "rc=$rc\n", slurp($err) // '';
+    or diag "rc=$rc\n", $err->slurp_utf8;
 
 # Each page's title must name what that page lists, so swapping two titles
 # fails even though all four would still be distinct.
@@ -53,8 +46,9 @@ my %page = (
 my ( %titles, %descriptions );
 for my $file ( sort keys %page ) {
     subtest $file => sub {
-        my $html = slurp("$out/$file");
-        ok( defined $html, "read $file" ) or return;
+        my $path = $out->child($file);
+        ok( $path->is_file, "$file was written" ) or return;
+        my $html = $path->slurp_utf8;
 
         like( $html, qr/\A<!DOCTYPE html>/i, 'starts with HTML5 doctype' );
 

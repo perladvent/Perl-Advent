@@ -2,6 +2,7 @@ use strict;
 use warnings;
 
 requires 'HTML::Escape';
+requires 'Path::Tiny';
 requires 'Text::Markdown';
 requires 'URI';
 requires 'WWW::AdventCalendar';
@@ -9,7 +10,6 @@ requires 'YAML::XS';
 
 on 'test' => sub {
     requires 'Mojolicious';
-    requires 'Path::Tiny';
 };
 
 on 'develop' => sub {
