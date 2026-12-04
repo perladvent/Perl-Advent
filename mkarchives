@@ -11,6 +11,7 @@ use open qw(:std :encoding(UTF-8));
 use HTML::Escape qw( escape_html );
 use YAML::XS qw( LoadFile );
 use URI ();
+use Path::Tiny qw( path );
 
 use FindBin;
 use lib "$FindBin::Bin/lib";
@@ -20,7 +21,15 @@ my $out = $ARGV[0];
 die "usage: mkarchives OUTDIR\n" unless length $out and -d $out;
 
 my $MAIN_TEMPLATE = <<'END';
-<html lang="en"><head><meta charset="utf-8"><title>Perl Advent Calendar Archives</title></head>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Perl Advent Calendar Archives — All Years</title>
+<link rel="canonical" href="https://perladvent.org/archives.html">
+<meta name="description" content="Every Perl Advent Calendar since 2000: browse past calendars by year, or list their articles by topic, date or author.">
+</head>
 <body>
 <h1>Perl Advent Calendar Archives</h1>
 
@@ -29,8 +38,8 @@ my $MAIN_TEMPLATE = <<'END';
 %LIST%
 </ul>
 
-<h3><a href="archives-AZ.html">Alphabetical Module Listing</a></h3>
-<h3><a href="archives-Yd.html">Chronological Module Listing</a></h3>
+<h3><a href="archives-AZ.html">Alphabetical Topic Listing</a></h3>
+<h3><a href="archives-Yd.html">Chronological Topic Listing</a></h3>
 <h3><a href="archives-author.html">Listing by Author</a></h3>
 </body></html>
 END
@@ -44,13 +53,19 @@ my ($archives) = LoadFile('archives.yaml');
 
   my $main = $MAIN_TEMPLATE =~ s/%LIST%/$lis/r;
 
-  open my $main_out, '>', "$out/archives.html" or die "error opening: $!";
-  print $main_out $main;
-  close $main_out or die "error closing archive.html: $!"
+  path("$out/archives.html")->spew_utf8($main);
 }
 
 my $AZ_TEMPLATE = <<'END';
-<html lang="en"><head><meta charset="utf-8"><title>Perl Advent Calendar Archives</title></head>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Perl Advent Calendar Archives — Alphabetical Topic Listing</title>
+<link rel="canonical" href="https://perladvent.org/archives-AZ.html">
+<meta name="description" content="Every Perl Advent Calendar article since 2000, listed alphabetically by module or topic.">
+</head>
 <body>
 <h1>Perl Advent Calendar Archives</h1>
 
@@ -65,7 +80,15 @@ my $AZ_TEMPLATE = <<'END';
 END
 
 my $DATE_TEMPLATE = <<'END';
-<html lang="en"><head><meta charset="utf-8"><title>Perl Advent Calendar Archives</title></head>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Perl Advent Calendar Archives — Chronological Topic Listing</title>
+<link rel="canonical" href="https://perladvent.org/archives-Yd.html">
+<meta name="description" content="Every Perl Advent Calendar article since 2000, listed in publication order by date.">
+</head>
 <body>
 <h1>Perl Advent Calendar Archives</h1>
 
@@ -80,7 +103,15 @@ my $DATE_TEMPLATE = <<'END';
 END
 
 my $AUTHOR_TEMPLATE = <<'END';
-<html lang="en"><head><meta charset="utf-8"><title>Perl Advent Calendar Archives</title></head>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Perl Advent Calendar Archives — Listing by Author</title>
+<link rel="canonical" href="https://perladvent.org/archives-author.html">
+<meta name="description" content="Every Perl Advent Calendar article since 2000, grouped by author.">
+</head>
 <body>
 <h1>Perl Advent Calendar Archives</h1>
 
@@ -171,14 +202,10 @@ END
   }
 
   my $az = $AZ_TEMPLATE =~ s/%LIST%/$az_lis/r;
-  open my $az_out, '>', "$out/archives-AZ.html" or die "error opening: $!";
-  print $az_out $az;
-  close $az_out or die "error closing archive-AZ.html: $!";
+  path("$out/archives-AZ.html")->spew_utf8($az);
 
   my $date = $DATE_TEMPLATE =~ s/%LIST%/$date_lis/r;
-  open my $date_out, '>', "$out/archives-Yd.html" or die "error opening: $!";
-  print $date_out $date;
-  close $date_out or die "error closing archive-Yd.html: $!";
+  path("$out/archives-Yd.html")->spew_utf8($date);
 
   # Sort authors by display name, and give each a URL-safe anchor id so the
   # jump-list index below can link straight to a section (~120 groups is far
@@ -237,9 +264,7 @@ END
   }
 
   my $author = $AUTHOR_TEMPLATE =~ s/%LIST%/$author_lis/r;
-  open my $author_out, '>', "$out/archives-author.html" or die "error opening: $!";
-  print $author_out $author;
-  close $author_out or die "error closing archives-author.html: $!";
+  path("$out/archives-author.html")->spew_utf8($author);
 }
 
 # Render one article as a list item: the date (linked to the article) and the
