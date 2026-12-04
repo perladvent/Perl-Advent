@@ -75,16 +75,74 @@ subtest 'index.html' => sub {
     ok $url->{$_}, "links to $_"
         for qw( /archives.html /archives-AZ.html /FAQ-submit.html /FAQ.html /contact.html );
 
-    like $dom->at('link[rel=alternate][type="application/atom+xml"]')->attr('href'),
-        qr{^/\d{4}/atom\.xml$}, 'advertises the upcoming calendar feed';
+    is $dom->at('link[rel=alternate][type="application/atom+xml"]')->attr('href'),
+        '/atom.xml', 'advertises the root feed';
+    is $dom->at('a#feed')->attr('href'), '/atom.xml', 'links readers to the root feed';
     is $dom->at('link[rel=canonical]')->attr('href'), 'https://perladvent.org/',
         'declares the bare root as canonical';
     like $dom->at('meta[name=description]')->attr('content'), qr/\S/, 'has a description';
     is $dom->at('meta[property="og:image"]')->attr('content'),
         'https://perladvent.org/2026/og-default.png', 'shares with the 2026 card image';
     ok -e $root->child(qw( 2026 share static og-default.png )), 'that image is in the build';
-    like slurp( 'script', 'prepare-new-year.sh' ), qr{atom\\\.xml.*index\.html}m,
-        'prepare-new-year.sh moves the feed link';
+};
+
+subtest 'root feed' => sub {
+    like slurp( 'script', 'build-site.sh' ), qr{^script/root-feed\.sh out$}m,
+        'build-site.sh publishes the root feed';
+
+    for my $page ( ['in-season.html'], [qw( 2026 share templates page.mhtml )] ) {
+        my $dom = Mojo::DOM->new( slurp(@$page) );
+        is $dom->at('link[rel=alternate][type="application/atom+xml"]')->attr('href'),
+            '/atom.xml',
+            "$page->[-1] advertises the root feed";
+    }
+
+    my $script = $root->child( 'script', 'root-feed.sh' );
+    my $out    = Path::Tiny->tempdir;
+    is system( $script, "$out" ), 0, 'succeeds without any year feed';
+    ok !$out->child('atom.xml')->exists, 'and writes no root feed';
+
+    # advcal's start tag and attribute order; the summary quotes a self link
+    # and an id, escaped.
+    my $summary = '&lt;link href=&quot;https://perladvent.org/2026/atom.xml&quot; rel=&quot;self&quot;/&gt;&lt;id&gt;x&lt;/id&gt;';
+    for my $year ( 2025, 2026 ) {
+        $out->child( $year, 'atom.xml' )->touchpath->spew_utf8(<<"XML");
+<feed xmlns="http://www.w3.org/2005/Atom"><id>https://perladvent.org/$year/</id>
+<link href="https://perladvent.org/$year/atom.xml" rel="self"/>
+<entry><id>https://perladvent.org/$year/$year-12-01.html</id><summary>$summary</summary></entry></feed>
+XML
+    }
+    is system( $script, "$out" ), 0, 'runs on a build';
+    my $xml  = $out->child('atom.xml')->slurp_utf8;
+    my $atom = Mojo::DOM->new->xml(1)->parse($xml);
+    is $atom->at('feed')->attr('xml:base'), 'https://perladvent.org/2026/',
+        'copies the newest year, resolving relative URLs against it';
+    is $atom->at('feed > id')->text, 'https://perladvent.org/', 'gives the feed a stable id';
+    is $atom->at('entry > id')->text, 'https://perladvent.org/2026/2026-12-01.html',
+        'leaves entry ids alone';
+    is $atom->at('feed > link[rel=self]')->attr('href'), 'https://perladvent.org/atom.xml',
+        'points the self link at the root feed';
+    like $xml, qr{\Q<summary>$summary</summary>}, 'leaves escaped entry content alone';
+    is $out->child('RSS.xml')->slurp_utf8, $xml, 'RSS.xml is the same feed';
+    ok !$out->child('atom.xml.tmp')->exists, 'leaves no temp file behind';
+
+    # Each fixture lacks only the element its rewrite needs.
+    for my $case (
+        [ 'no <feed>',    '<rss><id>x</id><link rel="self" href="x"/></rss>' ],
+        [ 'no <id>',      '<feed><link rel="self" href="x"/></feed>' ],
+        [ 'no self link', '<feed><id>x</id></feed>' ],
+    ) {
+        my ( $msg, $fixture ) = @$case;
+        $out->child( 2027, 'atom.xml' )->touchpath->spew_utf8($fixture);
+        my $err = `$script $out 2>&1`;
+        isnt $?, 0, "fails on a feed with $msg";
+        like $err, qr/\Q$msg\E/, '... and says why';
+        ok !$out->child('atom.xml.tmp')->exists, '... and leaves no temp file';
+    }
+    is $out->child('RSS.xml')->slurp_utf8,  $xml, 'and keeps the last good RSS.xml';
+    is $out->child('atom.xml')->slurp_utf8, $xml, 'and the last good atom.xml';
+
+    isnt system("$script >/dev/null 2>&1"), 0, 'refuses a missing argument';
 };
 
 subtest 'coming-soon feed' => sub {
@@ -94,10 +152,13 @@ subtest 'coming-soon feed' => sub {
     like slurp( 'script', 'uat-preview.sh' ),
         qr{^script/coming-soon-feed\.sh "\$YEAR" "\$OUT"$}m,
         'uat-preview.sh swaps in the static feed';
+    like slurp( 'script', 'uat-preview.sh' ), qr{^script/root-feed\.sh out$}m,
+        'uat-preview.sh publishes the root feed';
 
     my %ini = slurp( '2026', 'advent.ini' ) =~ /^(\w+)\s*=\s*(.*?)\s*$/mg;
     my $script = $root->child( 'script', 'coming-soon-feed.sh' );
-    my $out    = Path::Tiny->tempdir;
+    my $tmp    = Path::Tiny->tempdir;
+    my $out    = $tmp->child(2026)->mkdir;
     my $feed   = $out->child('atom.xml');
 
     # What advcal writes before its start_date, trimmed to the parts that matter.
@@ -122,6 +183,14 @@ XML
         'Year 27 of The Perl Advent Calendar opens on December 1st', 'counts the year from 2000';
     unlike $atom->all_text, qr{\b\d+ days?\b}, 'has no countdown that would change between builds';
     ok !$out->child('atom.xml.tmp')->exists, 'leaves no temp file behind';
+
+    is system( $root->child( 'script', 'root-feed.sh' ), "$tmp" ), 0,
+        'root-feed.sh runs on the coming-soon feed';
+    $atom = Mojo::DOM->new->xml(1)->parse( $tmp->child('atom.xml')->slurp_utf8 );
+    is $atom->at('feed')->attr('xml:base'), $ini{uri}, 'which gets the year as xml:base';
+    is $atom->at('feed > id')->text, 'https://perladvent.org/', 'and the stable id';
+    is $atom->at('feed > link[rel=self]')->attr('href'), 'https://perladvent.org/atom.xml',
+        'and the root self link';
 
     my $open = <<"XML";
 <feed xmlns="http://www.w3.org/2005/Atom"><id>$ini{uri}</id>
