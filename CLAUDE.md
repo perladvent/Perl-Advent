@@ -211,7 +211,7 @@ Example:
    - `script/root-feed.sh` publishes the newest year's feed as `out/atom.xml`
      and `out/RSS.xml`, the stable feed URL (see the script's header)
 4. Convert Markdown docs to HTML
-5. `script/sitemap.pl` writes `out/sitemap.xml` from every page in `out/` (see the script's header)
+5. `script/sitemap.pl` writes `out/sitemap.xml` of the indexable `.html` pages in `out/`, so it runs last (see the script's header)
 
 ### Configuration Files
 - **advent.ini**: Per-year config (title, colors, directories, editor info)
