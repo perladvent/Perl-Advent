@@ -15,7 +15,7 @@ Follow this workflow step-by-step:
 ## Step 1: Identify the Article
 
 1. Use `gh pr diff {pr_number}` to find which article file(s) were added or modified
-2. Identify the main article file (usually in `YYYY/incoming/*.pod` or `YYYY/articles/*.pod`); later steps refer to its path as `{article_file}`. Review only this file; if the PR changes other `.pod` files, list them and tell the user they weren't reviewed
+2. Identify the main article file (usually in `YYYY/incoming/*.pod` or `YYYY/articles/*.pod`); later steps refer to its path as `{article_file}`. If more than one `.pod` file could be the main article, ask the user which one. Review only this file; if the PR changes other files (other `.pod` files, images, etc.), list them and tell the user they weren't reviewed
 3. Read the article file
 4. Display a brief summary:
    - Article title
@@ -106,36 +106,36 @@ other languages (e.g. `#!vim bash`).
    `mktemp "${TMPDIR:-/tmp}/perltidy-XXXXXX"` and use the path it prints
    literally in later commands (shell variables don't persist between tool calls).
    Below, `<scratch-file>` is that path.
-2. Repeat steps i–v for each `=begin perl` block, overwriting the same scratch file
-   each time:
-   i. Note the block's common leading indent. It varies between articles (0, 2
-      or 4 spaces, sometimes more), so record the block's actual indent rather
-      than assuming one.
-   ii. Write the block's code lines (between `=begin perl` and `=end perl`,
-      without the surrounding blank lines) to `<scratch-file>` with that indent
-      removed, so perltidy sees unindented code.
-   iii. Run perltidy from the repo root so it picks up the repo's `.perltidyrc`
-      (`-pbp -nst -se`), writing the tidied code to a separate file so the exit
-      status can't mix into it:
-      ```bash
-      perltidy -o <scratch-file>.out <scratch-file>; echo "exit=$?"
-      ```
-      If the exit status is non-zero, leave that block unchanged, tell the user,
-      and move on to the next block without reading `<scratch-file>.out` (it may
-      hold an earlier block's output).
-   iv. Read `<scratch-file>.out` and add the block's original indent back to
-      every non-blank line, so the block stays valid POD verbatim text with
-      unchanged indentation.
-   v. If the result differs from the original block, show both to the user and
-      ask for confirmation. If confirmed, replace the block in the article with
-      the Edit tool. Include enough surrounding lines in `old_string` to make it
-      unique, since an article can repeat a block.
+2. Do the following for each `=begin perl` block, overwriting the same scratch
+   file each time:
+   - **Indent:** note the block's common leading indent. It varies between
+     articles (0, 2 or 4 spaces, sometimes more), so record the block's actual
+     indent rather than assuming one.
+   - **Write:** write the block's code lines (between `=begin perl` and
+     `=end perl`, without the surrounding blank lines) to `<scratch-file>` with
+     that indent removed, so perltidy sees unindented code.
+   - **Tidy:** run perltidy from the repo root, so it uses the repo's
+     `.perltidyrc` (`-pbp -nst -se`) rather than `~/.perltidyrc`. Delete the old
+     output first, and write the tidied code to a separate file so the exit
+     status can't mix into it:
+     ```bash
+     cd "$(git rev-parse --show-toplevel)" && rm -f <scratch-file>.out && perltidy -o <scratch-file>.out <scratch-file>; echo "exit=$?"
+     ```
+     If the exit status is non-zero (perltidy exits 2 on a syntax error), leave
+     that block unchanged, tell the user, and move on to the next block.
+   - **Re-indent:** read `<scratch-file>.out` and add the block's original indent
+     back to every non-blank line, so the block stays valid POD verbatim text
+     with unchanged indentation.
+   - **Confirm:** if the result differs from the original block, show both to
+     the user and ask for confirmation. If confirmed, replace the block in the
+     article with the Edit tool. Include enough surrounding lines in
+     `old_string` to make it unique, since an article can repeat a block.
 3. Once, after the last block (including when blocks were skipped or errored, or
    the step stopped early): `rm -f <scratch-file> <scratch-file>.out`.
 
 ## Step 5: Summary and Next Steps
 
-After reviewing all issues:
+Once Steps 3 to 4a are done:
 
 1. Show summary. X, Y and Z count Step 3 issues only; issues left unreviewed after
    **Skip remaining** count in X only, and **Modify** results count as applied.
@@ -144,6 +144,8 @@ After reviewing all issues:
    - Changes rejected: Z
    - Code blocks reformatted by perltidy: N (blocks the user confirmed and you
      replaced; blocks that were unchanged, errored or declined don't count)
+   - Files in the PR that weren't reviewed (other `.pod` files, images, etc.),
+     if any
 
 2. Test the article:
    ```bash
