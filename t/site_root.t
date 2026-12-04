@@ -153,10 +153,11 @@ subtest '2026 page template links to the archives' => sub {
 subtest 'robots.txt and sitemap' => sub {
     my $build = slurp( 'script', 'build-site.sh' );
     like $build, qr{^cp robots\.txt out/$}m,    'build-site.sh copies robots.txt into out/';
-    like $build, qr{^script/sitemap\.pl out$}m, 'build-site.sh writes the sitemap';
-    is slurp('robots.txt'),
-        "User-agent: *\nAllow: /\nSitemap: https://perladvent.org/sitemap.xml\n",
+    like $build, qr{^script/sitemap\.pl out\n\z}m, 'build-site.sh writes the sitemap last';
+    my $robots = slurp('robots.txt');
+    like $robots, qr{^Sitemap: https://perladvent\.org/sitemap\.xml$}m,
         'robots.txt points crawlers at the sitemap';
+    unlike $robots, qr{^Disallow: /\s*$}m, 'robots.txt allows crawling';
 
     my $script = $root->child( 'script', 'sitemap.pl' );
     my $out    = Path::Tiny->tempdir;
@@ -164,10 +165,12 @@ subtest 'robots.txt and sitemap' => sub {
         for ['index.html'], [qw( 2026 index.html )], [qw( 2026 2026-12-01.html )];
     $out->child(qw( 2000 01 index.html ))->touchpath
         ->spew_utf8('<meta http-equiv="refresh" content="0;url=../1/">');
+    $out->child('in-season.html')->spew_utf8('<meta http-equiv="refresh" content="0; URL=2026" />');
     $out->child('404.html')->spew_utf8('<meta name="robots" content="noindex">');
+    $out->child('hidden.html')->spew_utf8('<meta content="noindex, nofollow" name="robots">');
     $out->child('atom.xml')->spew_utf8('<feed/>');
 
-    is system("$script $out >/dev/null"), 0, 'runs on a build';
+    is system( $script, "$out" ), 0, 'runs on a build';
     my $xml = Mojo::DOM->new->xml(1)->parse( $out->child('sitemap.xml')->slurp_utf8 );
     is $xml->at('urlset')->attr('xmlns'), 'http://www.sitemaps.org/schemas/sitemap/0.9',
         'root element is a sitemaps.org 0.9 urlset';

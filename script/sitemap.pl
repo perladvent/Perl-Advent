@@ -1,6 +1,9 @@
 #!/usr/bin/env perl
 #
-# Write OUTPUT_DIR/sitemap.xml listing every indexable page in the build.
+# Write OUTPUT_DIR/sitemap.xml listing every .html page in OUTPUT_DIR except
+# redirect stubs (the 2000-2010 padding redirects, and in-season.html, which
+# splash-screen.sh copies over index.html in Dec/Jan so / drops out then) and
+# noindex pages (404.html).
 #
 # Usage: script/sitemap.pl OUTPUT_DIR
 #   Run it last, after every page has been written into OUTPUT_DIR.
@@ -22,10 +25,8 @@ find(
             return unless /\.html\z/ && -f;
             open my $fh, '<:raw', $_ or die "$_: $!\n";
             my $html = do { local $/; <$fh> };
-
-            # Redirects (2000-2010 stubs; index.html in Dec/Jan via splash-screen.sh) and noindex pages.
-            return if $html =~ /<meta\s+http-equiv="refresh"/i;
-            return if $html =~ /<meta\s+name="robots"\s+content="noindex"/i;
+            return if $html =~ /<meta\b[^>]*\bhttp-equiv\s*=\s*["']?refresh/i;
+            return if $html =~ /<meta\b(?=[^>]*\bname\s*=\s*["']?robots\b)[^>]*\bnoindex/i;
 
             ( my $path = substr $_, length($out) + 1 ) =~ s{(?:\A|(?<=/))index\.html\z}{};
             push @urls, "https://perladvent.org/$path";
