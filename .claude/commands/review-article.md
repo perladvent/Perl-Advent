@@ -63,42 +63,27 @@ Perform a comprehensive review checking for:
 - Image paths are correct
 - Alt text is present
 
-## Step 3: Present Issues Interactively
+## Step 3: Present All Issues at Once
 
-For each issue found:
+Show every issue in one message, numbered across both groups, one or two lines
+each (line number, current text, fix):
 
-1. **Show the issue** with context:
-   ```
-   Issue #N: [Category: Grammar/POD/Style/Technical]
+- **Clearly wrong**: objective errors with one correct fix, such as typos,
+  grammar mistakes, Markdown in POD, broken POD, and unindented `=for html`
+  content.
+- **Judgment calls**: rewording, possibly intentional choices, and technical
+  questions for the author.
 
-   Current text (line X):
-   "original text with problem highlighted"
-
-   Proposed fix:
-   "corrected text"
-
-   Reason: Brief explanation of why this change is suggested
-   ```
-
-2. **Ask for approval** with options:
-   - **Accept** - Apply this fix
-   - **Reject** - Skip this fix
-   - **Modify** - Let me suggest a different fix
-   - **Skip remaining** - Stop reviewing issues and go on to Step 4 and Step 4a,
-     then the summary
-
-3. **Keep track** of accepted/rejected changes
+Then ask once how to proceed. Typical answers: "apply the clearly wrong ones",
+"apply all except 2 and 5", "also apply 7", or a changed fix for a numbered item.
 
 ## Step 4: Apply Approved Changes
 
-For each accepted change:
-1. Use the Edit tool to apply the fix to the article file
-2. Confirm the change was applied successfully
+Apply the approved fixes with the Edit tool.
 
 ## Step 4a: Format Perl Code Blocks with perltidy
 
-After applying all approved changes (this step also runs if the user chose
-**Skip remaining** in Step 3), format each `=begin perl` / `=end perl` block.
+After applying the approved changes, format each `=begin perl` / `=end perl` block.
 Only format these blocks: not inline code in regular paragraphs, and not blocks in
 other languages (e.g. `#!vim bash`).
 
@@ -126,24 +111,20 @@ other languages (e.g. `#!vim bash`).
    - **Re-indent:** read `<scratch-file>.out` and add the block's original indent
      back to every non-blank line, so the block stays valid POD verbatim text
      with unchanged indentation.
-   - **Confirm:** if the result differs from the original block, show both to
-     the user and ask for confirmation. If confirmed, replace the block in the
-     article with the Edit tool. Include enough surrounding lines in
-     `old_string` to make it unique, since an article can repeat a block.
 3. Once, after the last block (including when blocks were skipped or errored, or
    the step stopped early): `rm -f <scratch-file> <scratch-file>.out`.
+4. If any blocks changed, briefly describe the changes for all of them together
+   and ask once whether to apply them. Replace the approved blocks with the Edit
+   tool, including enough surrounding lines in `old_string` to make each one
+   unique, since an article can repeat a block.
 
 ## Step 5: Summary and Next Steps
 
 Once Steps 3 to 4a are done:
 
-1. Show summary. X, Y and Z count Step 3 issues only; issues left unreviewed after
-   **Skip remaining** count in X only, and **Modify** results count as applied.
-   - Total issues found: X
-   - Changes applied: Y
-   - Changes rejected: Z
-   - Code blocks reformatted by perltidy: N (blocks the user confirmed and you
-     replaced; blocks that were unchanged, errored or declined don't count)
+1. Show summary:
+   - Issues found, applied, and not applied
+   - Code blocks reformatted by perltidy
    - Files in the PR that weren't reviewed (other `.pod` files, images, etc.),
      if any
 
@@ -203,7 +184,7 @@ Once Steps 3 to 4a are done:
 - **Respect non-native speakers**: Fix grammar but preserve their unique voice
 - **Festive elements are encouraged but optional**: Keep the author's festive
   touches, and don't add or remove any
-- **Be interactive**: Always ask before applying changes
+- **Ask before applying**: Get one go-ahead for the batch, not one per change
 - **Technical accuracy is critical**: Flag code or claims that look wrong
 - **Complex edits**: Use GitHub PR suggestions to explain them to the author
 - **Test after changes**: Always run the POD test to ensure validity
