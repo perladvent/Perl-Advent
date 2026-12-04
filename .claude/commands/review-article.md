@@ -9,12 +9,12 @@ arguments:
 # Article Review Workflow
 
 You are helping to review and edit a Perl Advent Calendar article. The PR branch should
-already be checked out in the current directory (e.g. with `gh pr checkout {NUMBER}`).
+already be checked out in the current directory (e.g. with `gh pr checkout {pr_number}`).
 Follow this workflow step-by-step:
 
 ## Step 1: Identify the Article
 
-1. Use `gh pr diff {NUMBER}` to find which article file(s) were added or modified
+1. Use `gh pr diff {pr_number}` to find which article file(s) were added or modified
 2. Identify the main article file (usually in `YYYY/incoming/*.pod` or `YYYY/articles/*.pod`)
 3. Read the article file
 4. Display a brief summary:
@@ -98,21 +98,25 @@ For each accepted change:
 
 After applying all approved changes, format each `=begin perl` / `=end perl` block:
 
-1. Copy the block's code lines (between `=begin perl` and `=end perl`, without the
-   surrounding blank lines) into a scratch file made with
-   `mktemp "${TMPDIR:-/tmp}/block.XXXXXX.pl"`.
-2. Note the block's common leading indent (usually 4 spaces) and remove it from
-   every line in the scratch file, so perltidy sees unindented code.
-3. Run perltidy with default settings:
+1. Create a scratch file with `mktemp "${TMPDIR:-/tmp}/perltidy-XXXXXX"` and use
+   the path it prints literally in later commands (shell variables don't persist
+   between tool calls).
+2. Note the block's common leading indent. It varies between articles (0, 2 or 4
+   spaces), so record the block's actual indent rather than assuming one.
+3. Write the block's code lines (between `=begin perl` and `=end perl`, without
+   the surrounding blank lines) to the scratch file with that indent removed, so
+   perltidy sees unindented code.
+4. Run perltidy with default settings (the repo has no `.perltidyrc`):
    ```bash
-   perltidy --standard-output --standard-error-output "$f"
+   perltidy --standard-output --standard-error-output <scratch-file>; echo "exit=$?"
    ```
-   If perltidy reports errors, leave that block unchanged and tell the user.
-4. Add the original indent back to every non-blank line of the output, so the
-   block stays valid POD verbatim text.
-5. Show the user each block whose tidied version differs from the original and
+   If the exit status is non-zero, leave that block unchanged and tell the user.
+5. Add the block's original indent back to every non-blank line of the output,
+   so the block stays valid POD verbatim text with unchanged indentation.
+6. Show the user each block whose tidied version differs from the original and
    ask for confirmation, then replace it in the article with the Edit tool.
-6. Only format `=begin perl` blocks, not inline code in regular paragraphs or
+7. Delete the scratch file with `rm -f <scratch-file>`.
+8. Only format `=begin perl` blocks, not inline code in regular paragraphs or
    blocks in other languages (e.g. `#!vim bash`).
 
 ## Step 5: Summary and Next Steps
@@ -123,6 +127,7 @@ After reviewing all issues:
    - Total issues found: X
    - Changes applied: Y
    - Changes rejected: Z
+   - Code blocks reformatted by perltidy: N
 
 2. Test the article:
    ```bash
@@ -154,7 +159,7 @@ After reviewing all issues:
       ```
    b. Check if the PR is from a fork by examining the author:
       ```bash
-      gh pr view {NUMBER} --json author,headRefName --jq '{author: .author.login, branch: .headRefName}'
+      gh pr view {pr_number} --json author,headRefName --jq '{author: .author.login, branch: .headRefName}'
       ```
    c. If the PR is from a fork (author is different from repo owner):
       - Add the author's fork as a remote using SSH:
@@ -180,15 +185,8 @@ After reviewing all issues:
 - **Respect non-native speakers**: Fix grammar but preserve their unique voice
 - **Christmas themes optional**: Don't add or remove festive elements
 - **Be interactive**: Always ask before applying changes
+- **Technical accuracy is critical**: Flag code or claims that look wrong
+- **Complex edits**: Use GitHub PR suggestions to explain them to the author
 - **Test after changes**: Always run the POD test to ensure validity
-
-## Editorial Philosophy
-
-Remember from EDITING.md:
-- Light touch to maintain individuality
-- Respect for non-native English speakers
-- Encourage creativity and festive elements
-- Technical accuracy is critical
-- Use GitHub PR suggestions for explaining complex edits
 
 Begin the workflow now with PR #{pr_number}.
