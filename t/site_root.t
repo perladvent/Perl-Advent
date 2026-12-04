@@ -157,7 +157,7 @@ subtest 'robots.txt and sitemap' => sub {
     my $robots = slurp('robots.txt');
     like $robots, qr{^Sitemap: https://perladvent\.org/sitemap\.xml$}m,
         'robots.txt points crawlers at the sitemap';
-    unlike $robots, qr{^Disallow:\s*\S}m, 'robots.txt disallows no path';
+    unlike $robots, qr{^Disallow:[ \t]*\S}m, 'robots.txt disallows no path';
 
     my $script = $root->child( 'script', 'sitemap.pl' );
     my $out    = Path::Tiny->tempdir;
@@ -168,6 +168,8 @@ subtest 'robots.txt and sitemap' => sub {
     $out->child('in-season.html')->spew_utf8('<meta http-equiv="refresh" content="0; URL=2026" />');
     $out->child('404.html')->spew_utf8('<meta name="robots" content="noindex">');
     $out->child(qw( 2026 2026-12-02.html ))->spew_utf8('<meta name="robots" content="nofollow">');
+    $out->child(qw( 2026 2026-12-03.html ))
+        ->spew_utf8('<meta name="robots" content="all"><meta name="description" content="noindex tips">');
     $out->child('hidden.html')->spew_utf8('<meta content="noindex, nofollow" name="robots">');
     $out->child('atom.xml')->spew_utf8('<feed/>');
 
@@ -180,7 +182,8 @@ subtest 'robots.txt and sitemap' => sub {
     is_deeply [ $xml->find('url > loc')->map('text')->each ],
         [ qw( https://perladvent.org/ https://perladvent.org/2026/
               https://perladvent.org/2026/2026-12-01.html
-              https://perladvent.org/2026/2026-12-02.html ) ],
+              https://perladvent.org/2026/2026-12-02.html
+              https://perladvent.org/2026/2026-12-03.html ) ],
         'lists indexable pages only, sorted, without index.html';
 
     isnt system("$script >/dev/null 2>&1"), 0, 'refuses a missing argument';
