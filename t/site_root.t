@@ -145,6 +145,11 @@ XML
     isnt system("$script >/dev/null 2>&1"), 0, 'refuses a missing argument';
 };
 
+subtest '2026 page template links to the archives' => sub {
+    my $dom = Mojo::DOM->new( slurp(qw( 2026 share templates page.mhtml )) );
+    ok $dom->at('#tagline a[href="/archives.html"]'), 'tagline links to /archives.html';
+};
+
 subtest 'coming-soon feed' => sub {
     like slurp( 'script', 'build-site.sh' ),
         qr{^\s*\.\./script/coming-soon-feed\.sh "\$year" "\$target"$}m,
