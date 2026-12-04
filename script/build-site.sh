@@ -100,9 +100,13 @@ cp ./*.html out/
 script/root-feed.sh out
 # Custom domain for GitHub Pages, so it survives a Pages settings reset.
 cp CNAME out/
+cp robots.txt out/
 cp -R images out/
 cp favicon.ico out/
 
 Markdown.pl contact.mkdn >out/contact.html
 Markdown.pl FAQ.mkdn >out/FAQ.html
 Markdown.pl FAQ-submit.mkdn >out/FAQ-submit.html
+
+# Last, so every page is in out/.
+script/sitemap.pl out

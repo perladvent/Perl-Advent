@@ -210,6 +210,8 @@ Example:
 3. Copy root assets (images, CSS, HTML)
    - `script/root-feed.sh` publishes the newest year's feed as `out/atom.xml`
      and `out/RSS.xml`, the stable feed URL (see the script's header)
+   - `robots.txt` is copied, and as the build's last step `script/sitemap.pl`
+     writes `out/sitemap.xml` (skipping redirects and noindex pages)
 4. Convert Markdown docs to HTML
 
 ### Configuration Files

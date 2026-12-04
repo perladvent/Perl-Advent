@@ -150,6 +150,37 @@ subtest '2026 page template links to the archives' => sub {
     ok $dom->at('#tagline a[href="/archives.html"]'), 'tagline links to /archives.html';
 };
 
+subtest 'robots.txt and sitemap' => sub {
+    my $build = slurp( 'script', 'build-site.sh' );
+    like $build, qr{^cp robots\.txt out/$}m,    'build-site.sh copies robots.txt into out/';
+    like $build, qr{^script/sitemap\.pl out$}m, 'build-site.sh writes the sitemap';
+    is slurp('robots.txt'),
+        "User-agent: *\nAllow: /\nSitemap: https://perladvent.org/sitemap.xml\n",
+        'robots.txt points crawlers at the sitemap';
+
+    my $script = $root->child( 'script', 'sitemap.pl' );
+    my $out    = Path::Tiny->tempdir;
+    $out->child(@$_)->touchpath->spew_utf8('<html></html>')
+        for ['index.html'], [qw( 2026 index.html )], [qw( 2026 2026-12-01.html )];
+    $out->child(qw( 2000 01 index.html ))->touchpath
+        ->spew_utf8('<meta http-equiv="refresh" content="0;url=../1/">');
+    $out->child('404.html')->spew_utf8('<meta name="robots" content="noindex">');
+    $out->child('atom.xml')->spew_utf8('<feed/>');
+
+    is system("$script $out >/dev/null"), 0, 'runs on a build';
+    my $xml = Mojo::DOM->new->xml(1)->parse( $out->child('sitemap.xml')->slurp_utf8 );
+    is $xml->at('urlset')->attr('xmlns'), 'http://www.sitemaps.org/schemas/sitemap/0.9',
+        'root element is a sitemaps.org 0.9 urlset';
+    is_deeply [ $xml->find('url')->map( sub { $_->children->map('tag')->join(',') . '' } )->each ],
+        [ ('loc') x 3 ], 'each url has exactly one loc';
+    is_deeply [ $xml->find('url > loc')->map('text')->each ],
+        [ qw( https://perladvent.org/ https://perladvent.org/2026/
+              https://perladvent.org/2026/2026-12-01.html ) ],
+        'lists indexable pages only, sorted, without index.html';
+
+    isnt system("$script >/dev/null 2>&1"), 0, 'refuses a missing argument';
+};
+
 subtest 'coming-soon feed' => sub {
     like slurp( 'script', 'build-site.sh' ),
         qr{^\s*\.\./script/coming-soon-feed\.sh "\$year" "\$target"$}m,
