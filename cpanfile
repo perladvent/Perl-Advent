@@ -5,6 +5,7 @@ requires 'HTML::Escape';
 requires 'Path::Tiny';
 requires 'Text::Markdown';
 requires 'URI';
+requires 'XML::Writer';
 requires 'WWW::AdventCalendar';
 requires 'YAML::XS';
 
