@@ -1,0 +1,268 @@
+Author: Mohammad Sajid Anwar <mohammad.anwar@yahoo.com>
+Title: Unwrapping PAGI::FastAPI
+Topic: PAGI::FastAPI
+
+=encoding utf8
+
+My journey into C<async> started with releasing L<DBIx::Class::Async>. In my hunt to learn more, I ended up reading about Python's L<FastAPI|https://fastapi.tiangolo.com>, and I really liked how easy it is to build async web applications with it.
+
+That gave me an idea: B<why not bring it to Perl?>
+
+In August 2026, I released L<PAGI::FastAPI>.
+
+While still in the design phase, I wanted to try something new. After a long think, I decided to use the experimental C<class> feature in a CPAN distribution for the first time. To be honest, PAGI and FastAPI were both new to me, and I am still learning. For now, I have working code, thanks to B<John Napiorkowski>, the creator of L<PAGI>. He has been a great support on this journey.
+
+=head2 So, what is PAGI?
+
+B<PAGI> is the B<Perl Asynchronous Gateway Interface>. It defines how a server hands a request to your application, and how your application hands a response back.
+
+With L<PAGI> as the foundation, porting Python's L<FastAPI|https://fastapi.tiangolo.com> was not that difficult. As of v1.7.3, L<PAGI::FastAPI> has almost everything that Python's B<FastAPI> has.
+
+Today I will share two of my personal favourite features: B<Server-Sent Events> and B<WebSocket>. I built toy applications to demo them and shipped with the distribution.
+
+Here is an overview, to give you an idea of how easy they are to use.
+
+=head2 Server-Sent Events
+
+With B<Server-Sent Events (SSE)>, the server keeps pushing updates to the client over a single B<HTTP> connection. Let's create an app:
+
+=begin perl
+
+    use v5.38;
+    use PAGI::FastAPI;
+    use Future::AsyncAwait;
+
+    my $app = PAGI::FastAPI->new(
+        title   => "PAGI::FastAPI SSE Demo Application",
+        version => "1.0.0"
+    );
+
+=end perl
+
+Next, an endpoint that streams some pretend metrics every second:
+
+=begin perl
+
+    $app->get('/api/v1/metrics', handler => async sub ($c) {
+        return $c->sse(async sub ($sse) {
+            await $sse->keepalive(15);
+            my $count = 0;
+            while (1) {
+                $count++;
+                my $metric_payload = {
+                    cpu       => int(rand(80)) + 10,
+                    memory_mb => int(rand(200)) + 500,
+                    tick      => $count,
+                };
+                await $sse->send_json($metric_payload);
+                await $c->sleep(1);
+            }
+        });
+    });
+
+    $app->to_app;
+
+=end perl
+
+=over
+
+=item *
+
+B<Line 1:> C<< $app->get(...) >> registers a handler for C<GET /api/v1/metrics>. The handler is an C<async sub> that receives the request context, C<$c>.
+
+=item *
+
+B<Line 2:> C<< return $c->sse(...) >> turns the response into a Server-Sent Events stream. The inner C<async sub> receives C<$sse>, which you use to talk to the client.
+
+=item *
+
+B<Line 3:> C<< await $sse->keepalive(15) >> asks for a keepalive signal every 15 seconds, which helps stop an idle connection being closed by a proxy or the client.
+
+=item *
+
+B<Line 4:> C<my $count = 0> initialises a counter for this connection. Each client that connects gets its own.
+
+=item *
+
+B<Line 5:> C<while (1)> keeps looping, so the server can go on pushing updates over the same connection.
+
+=item *
+
+B<Line 6:> C<$count++> increments the counter before each update.
+
+=item *
+
+B<Line 7:> C<my $metric_payload = {> starts a hash reference holding the data for this update.
+
+=item *
+
+B<Line 8:> C<< cpu => int(rand(80)) + 10 >> fakes a CPU reading, a whole number from 10 to 89.
+
+=item *
+
+B<Line 9:> C<< memory_mb => int(rand(200)) + 500 >> fakes memory usage in megabytes, from 500 to 699.
+
+=item *
+
+B<Line 10:> C<< tick => $count >> includes the update number, so the client can see the order and spot gaps.
+
+=item *
+
+B<Line 12:> C<< await $sse->send_json($metric_payload) >> encodes the hash as JSON and sends it to the client as an event.
+
+=item *
+
+B<Line 13:> C<< await $c->sleep(1) >> pauses this handler for one second without blocking the server, so it can serve other requests in the meantime.
+
+=item *
+
+B<Line 18:> C<< $app->to_app >> turns the application into something a PAGI server can run.
+
+=back
+
+The complete source code is in L<eg/sse_demo.pl|https://github.com/manwar/PAGI-FastAPI/blob/master/eg/sse_demo.pl>.
+
+=head2 WebSocket
+
+B<WebSocket> lets both sides talk at any time, which makes a chat server a natural toy.
+
+Every connected client is kept in memory, and each message is broadcast to all of them:
+
+=begin perl
+
+    use v5.38;
+    use experimental qw(try);
+    use Future::AsyncAwait;
+    use PAGI::FastAPI;
+
+    my $app = PAGI::FastAPI->new(
+        title   => 'PAGI::FastAPI Chat Server',
+        version => '1.0.0',
+    );
+
+    # In-memory store for active WebSocket client connections
+    my %clients;
+
+    async sub broadcast_text ($message) {
+        for my $client_ws (values %clients) {
+            try {
+                await $client_ws->send_text($message);
+            }
+            catch ($err) {
+                # Ignore write errors for clients mid-disconnect
+            }
+        }
+    }
+
+    $app->websocket('/ws',
+        handler => async sub ($ws, $deps) {
+            await $ws->accept;
+            my $client_id = "$ws";
+            $clients{$client_id} = $ws;
+            await broadcast_text("System: A new user joined the chat.");
+            try {
+                while (my $msg = await $ws->receive_text) {
+                    await broadcast_text("User: $msg");
+                }
+            }
+            catch ($err) {
+                # Catch client disconnects
+            }
+            delete $clients{$client_id};
+            await broadcast_text("System: A user left the chat.");
+        }
+    );
+
+    $app->to_app;
+
+=end perl
+
+=over
+
+=item *
+
+B<Line 12:> C<my %clients> is an in-memory store of the active connections.
+
+=item *
+
+B<Line 14:> C<async sub broadcast_text ($message)> declares a helper that sends one message to every connected client.
+
+=item *
+
+B<Line 15:> C<for my $client_ws (values %clients)> loops over each stored connection.
+
+=item *
+
+B<Line 16:> C<try {> guards the send, so one failing client doesn't stop the broadcast.
+
+=item *
+
+B<Line 17:> C<< await $client_ws->send_text($message) >> sends the message to that client as text.
+
+=item *
+
+B<Line 19:> C<catch ($err)> ignores write errors, for example from a client in the middle of disconnecting.
+
+=item *
+
+B<Line 25:> C<< $app->websocket('/ws', ...) >> registers a WebSocket endpoint at C</ws>.
+
+=item *
+
+B<Line 26:> C<< handler => async sub ($ws, $deps) >> runs for each connection. C<$ws> is the connection itself; C<$deps> isn't used in this example.
+
+=item *
+
+B<Line 27:> C<< await $ws->accept >> accepts the connection, completing the WebSocket handshake.
+
+=item *
+
+B<Line 28:> C<my $client_id = "$ws"> turns the object reference into a string, which is unique among live connections.
+
+=item *
+
+B<Line 29:> C<$clients{$client_id} = $ws> adds the new connection to the store.
+
+=item *
+
+B<Line 30:> The first C<broadcast_text> call tells everyone, including the newcomer, that a user has joined.
+
+=item *
+
+B<Line 31:> C<try {> wraps the receive loop, so that an error doesn't skip the clean-up below.
+
+=item *
+
+B<Line 32:> C<< while (my $msg = await $ws->receive_text) >> waits for the next message without blocking other connections. The loop ends when it gets a false value.
+
+=item *
+
+B<Line 33:> C<broadcast_text("User: $msg")> relays the message to every client.
+
+=item *
+
+B<Line 36:> C<catch ($err)> catches errors raised when the client disconnects.
+
+=item *
+
+B<Line 39:> C<delete $clients{$client_id}> removes the connection from the store.
+
+=item *
+
+B<Line 40:> The last C<broadcast_text> call tells the remaining clients that a user has left.
+
+=item *
+
+B<Line 44:> C<< $app->to_app >> turns the application into something a PAGI server can run.
+
+=back
+
+The complete source code is in L<eg/websocket_app.pl|https://github.com/manwar/PAGI-FastAPI/blob/master/eg/websocket_app.pl>.
+
+=head2 Your turn
+
+The source code is yours to read. Install it with C<cpanm PAGI::FastAPI>, play with the demos C<pagi-server app.pl> and let me know what you think.
+
+Happy Advent!
+
+=cut
