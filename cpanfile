@@ -4,6 +4,7 @@ use warnings;
 requires 'HTML::Escape';
 requires 'Text::Markdown';
 requires 'URI';
+requires 'XML::Writer';
 requires 'WWW::AdventCalendar';
 requires 'YAML::XS';
 

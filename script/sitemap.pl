@@ -10,6 +10,7 @@
 
 use v5.36;
 use File::Find qw( find );
+use XML::Writer ();
 
 if ( @ARGV != 1 ) {
     print STDERR "usage: $0 OUTPUT_DIR\n";
@@ -35,10 +36,16 @@ find(
     $out
 );
 
-open my $fh, '>', "$out/sitemap.xml" or die "$out/sitemap.xml: $!\n";
-print $fh qq{<?xml version="1.0" encoding="UTF-8"?>\n},
-    qq{<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n},
-    ( map {"<url><loc>$_</loc></url>\n"} sort @urls ),
-    "</urlset>\n";
+open my $fh, ">", "$out/sitemap.xml" or die "$out/sitemap.xml: $!\n";
+my $xml = XML::Writer->new( OUTPUT => $fh, DATA_MODE => 1, DATA_INDENT => 2 );
+$xml->xmlDecl("UTF-8");
+$xml->startTag( "urlset", xmlns => "http://www.sitemaps.org/schemas/sitemap/0.9" );
+for my $url ( sort @urls ) {
+    $xml->startTag("url");
+    $xml->dataElement( loc => $url );
+    $xml->endTag("url");
+}
+$xml->endTag("urlset");
+$xml->end;
 close $fh or die "$out/sitemap.xml: $!\n";
 say 'wrote ' . @urls . " URLs to $out/sitemap.xml";
