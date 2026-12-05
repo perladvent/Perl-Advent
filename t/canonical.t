@@ -4,15 +4,12 @@ use warnings;
 
 use Test::More;
 use FindBin;
-use File::Temp qw( tempdir );
+use lib "$FindBin::Bin/lib";
 use Mojo::DOM;
-use Path::Tiny qw( path );
+use RenderArticles qw( render_articles );
 
 # A republished article names its original with <a rel="canonical" href=...>
 # in the body; page.mhtml then uses that URL for <link rel="canonical">.
-
-my $root = path( $FindBin::Bin, '..' )->realpath;
-my $tmp  = path( tempdir( CLEANUP => 1 ) );
 
 # [ body HTML, expected canonical (undef: the article's own URL) ], one
 # article per day.
@@ -29,31 +26,7 @@ my @cases = (
     [ '<a rel="canonical" href="/2025/2025-12-01.html">original</a>', undef ],
 );
 
-my $articles = $tmp->child('articles');
-$articles->mkpath;
-for my $day ( 1 .. @cases ) {
-    $articles->child( sprintf '2026-12-%02d.pod', $day )->spew_utf8(<<"POD");
-Title: Door $day
-Topic: Test::More
-Author: Test <test\@example.com>
-
-=pod
-
-=for html
-  $cases[$day-1][0]
-
-=cut
-POD
-}
-
-# Render from inside 2026/ so share_dir = share loads the year-local templates.
-my $ini = $tmp->child('advent.ini');
-$ini->spew_utf8( $root->child( '2026', 'advent.ini' )->slurp_utf8
-        =~ s{^article_dir.*$}{article_dir = $articles}mr );
-my $out = $tmp->child('out');
-is system( 'bash', '-c', 'source "$1" && cd "$2" && advcal -c "$3" -o "$4" --today 2026-12-25 >/dev/null 2>&1',
-    '_', $root->child( 'script', 'use-forks.sh' ), $root->child('2026'), $ini, $out ), 0,
-    'advcal renders the articles';
+my $out = render_articles( map { $_->[0] } @cases );
 
 for my $day ( 1 .. @cases ) {
     my ( $body, $want ) = @{ $cases[ $day - 1 ] };
