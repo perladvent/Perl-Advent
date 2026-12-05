@@ -10,6 +10,7 @@
 
 use v5.36;
 use File::Find qw( find );
+use URI::Escape qw( uri_escape );
 use XML::Writer ();
 
 if ( @ARGV != 1 ) {
@@ -30,7 +31,8 @@ find(
             return if $html =~ /<meta\b(?=[^>]*\bname\s*=\s*["']?robots\b)[^>]*\bnoindex/i;
 
             ( my $path = substr $_, length($out) + 1 ) =~ s{(?:\A|(?<=/))index\.html\z}{};
-            push @urls, "https://perladvent.org/$path";
+            # Percent-encode all but RFC 3986 path characters; & stays for XML::Writer.
+            push @urls, "https://perladvent.org/" . uri_escape( $path, q{^A-Za-z0-9\-._~!$&'()*+,;=:@/} );
         },
     },
     $out

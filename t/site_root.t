@@ -171,6 +171,7 @@ subtest 'robots.txt and sitemap' => sub {
     $out->child(qw( 2026 2026-12-03.html ))
         ->spew_utf8('<meta name="robots" content="all"><meta name="description" content="noindex tips">');
     $out->child(qw( 2026 q&a.html ))->spew_utf8('<html></html>');
+    $out->child( 2026, "caf\xc3\xa9 #1.html" )->spew_utf8('<html></html>');
     $out->child('hidden.html')->spew_utf8('<meta content="noindex, nofollow" name="robots">');
     $out->child('atom.xml')->spew_utf8('<feed/>');
 
@@ -185,8 +186,9 @@ subtest 'robots.txt and sitemap' => sub {
               https://perladvent.org/2026/2026-12-01.html
               https://perladvent.org/2026/2026-12-02.html
               https://perladvent.org/2026/2026-12-03.html
+              https://perladvent.org/2026/caf%C3%A9%20%231.html
               https://perladvent.org/2026/q&a.html ) ],
-        'lists indexable pages only, sorted, without index.html';
+        'lists indexable pages only, sorted, percent-encoded, without index.html';
     like $out->child('sitemap.xml')->slurp_utf8, qr{>https://perladvent\.org/2026/q&amp;a\.html<},
         'escapes XML special characters in a loc';
 
