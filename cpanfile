@@ -9,6 +9,7 @@ requires 'WWW::AdventCalendar';
 requires 'YAML::XS';
 
 on 'test' => sub {
+    requires 'IPC::Run3';
     requires 'Mojolicious';
 };
 

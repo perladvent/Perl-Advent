@@ -43,8 +43,20 @@
     # directory (advent.ini's uri), not index.html, so Facebook/crawlers don't
     # see the index and .../index.html as two separate URLs.
     my $og_url   = $article ? ($base . $article->date->ymd . '.html') : $base;
+    # A republished article points search engines at the original by linking
+    # to it in the body with <a rel="canonical" href="https://...">. That URL
+    # replaces ours in <link rel="canonical">; og:url stays on perladvent.org.
+    my $canonical = $og_url;
+    if ($article) {
+        my $body = eval { $article->body_html } // '';
+        if ($body =~ /(<a\b[^>]*\brel\s*=\s*["']canonical["'][^>]*>)/i) {
+            my $tag = $1;
+            $canonical = HTML::Entities::decode_entities($1)
+                if $tag =~ /\bhref\s*=\s*["'](https:\/\/[^"']+)["']/i;
+        }
+    }
 </%perl>
-    <link rel="canonical"            href="<% $og_url  |h %>" />
+    <link rel="canonical"            href="<% $canonical |h %>" />
     <meta name="description"         content="<% $og_desc |h %>" />
     <meta property="og:type"         content="<% $article ? 'article' : 'website' %>" />
     <meta property="og:site_name"    content="<% $calendar->title |h %>" />
