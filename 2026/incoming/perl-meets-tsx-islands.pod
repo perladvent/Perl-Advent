@@ -1,0 +1,162 @@
+Author: kobaken <kentafly88@gmail.com>
+Title: Perl meets TSX islands
+Topic: BarefootJS
+
+=encoding utf8
+
+=begin html
+
+<blockquote class="twitter-tweet"><p lang="en" dir="ltr">why does it need to be so fast? because we are japanese !!!! <a href="https://x.com/uzulla">@uzulla</a> <a href="https://x.com/hashtag/yapceu2015">#yapceu2015</a></p>&mdash; @perlcon <a href="https://x.com/perlcon/status/639421623423102976">September 3, 2015</a></blockquote>
+<script async src="https://platform.x.com/widgets.js" charset="utf-8"></script>
+
+=end html
+
+These are the words of L<@uzulla|https://x.com/uzulla> at YAPC::Europe 2015.
+Great words.
+
+This article is going to tie itself to them, somewhat forcibly.
+
+=head2 How do you make just part of a UI interactive?
+
+=begin html
+
+<div style="position:relative;width:100%;padding-top:calc(56.25% + 45px)"><iframe src="https://slide.community/embed/@kfly8/perl-meets-tsx-islands" title="Perl meets TSX islands" loading="lazy" width="960" height="585" style="position:absolute;top:0;left:0;width:100%;height:100%;border:0" allowfullscreen></iframe></div>
+
+=end html
+
+Say we have an app that keeps track of which articles you have read. Naturally,
+it runs on Perl. The problem is the "Read" button inside the dashed outline.
+When it is pressed, we expect it to call a read API and update. In other words,
+part of the UI has to be interactive.
+
+Do we rebuild it as a React SPA?
+
+No, we render it on the server. I'm Japanese, so I would rather show
+information right away than late. When it is the main content of the page and
+the server already knows the state, the server should fill in the values and
+render it.
+
+(Of course, reality is more complex. For an app that needs no SEO and requires
+a login, an SPA is perfectly fine. It also depends on what your team is good
+at. And for all my talk about how delay is bad, I was late submitting this
+article 😊)
+
+=head2 I want to write UI components in TSX
+
+You can build some reusable pieces with Perl templates. Even so, I want to
+write UI components in TSX, because it lets me build a B<complete UI
+component> with its look and its behavior enclosed in one place.
+
+Below is a button component that toggles the read state. Writing is left to
+C<createMutation>. It POSTs only when C<save()> is called, disables the button
+with C<save.isPending()> while the request is in flight, and rolls the display
+back if the request fails. TSX can describe this kind of front-end behavior
+completely.
+
+=begin code
+
+    'use client'
+    import { createSignal, createMutation, http } from '@barefootjs/client'
+
+    export function ReadToggle(props: { id: number; read: boolean }) {
+      const [read, setRead] = createSignal(props.read)
+      const [, save] = createMutation(() =>
+        http.post(`/entries/${props.id}/read`, { read: read() }),
+      )
+
+      const toggle = () => {
+        setRead(!read())
+        save().catch(() => setRead(!read()))
+      }
+
+      return (
+        <button type="button" className="read" aria-pressed={read()} disabled={save.isPending()} onClick={toggle}>
+          {read() ? '✓ Read' : 'Mark as read'}
+        </button>
+      )
+    }
+
+=end code
+
+=head2 But I want it to run on Perl
+
+=begin html
+
+<div style="position:relative;width:100%;padding-top:calc(56.25% + 45px)"><iframe src="https://slide.community/embed/@kfly8/perl-meets-tsx-islands/3" title="Perl meets TSX islands" loading="lazy" width="960" height="585" style="position:absolute;top:0;left:0;width:100%;height:100%;border:0" allowfullscreen></iframe></div>
+
+=end html
+
+Do we add a Node.js layer such as Next.js or TanStack Start just to run TSX?
+
+No, we don't. I'm Japanese, so I want to cut out waste. It is the philosophy of
+Zen.
+
+If it is a Perl application, I want to run it on Perl as it is.
+
+=head2 It runs, and the page stays Perl
+
+=begin html
+
+<div style="position:relative;width:100%;padding-top:calc(56.25% + 45px)"><iframe src="https://slide.community/embed/@kfly8/perl-meets-tsx-islands/4" title="Perl meets TSX islands" loading="lazy" width="960" height="585" style="position:absolute;top:0;left:0;width:100%;height:100%;border:0" allowfullscreen></iframe></div>
+
+=end html
+
+L<BarefootJS|https://github.com/piconic-ai/barefootjs> compiles TSX into
+templates for several languages plus client JavaScript, and Mojolicious EP is
+one of its targets. With C<< bf->island >>, added in v0.42.0, you can place a
+UI component written in TSX into just part of a Perl page. It is an island
+floating in a Perl page.
+
+Here is the setup:
+
+=begin code
+
+    npm i -D vite @barefootjs/vite @barefootjs/mojolicious @barefootjs/client @barefootjs/jsx
+    cpanm Mojolicious::Plugin::BarefootJS
+
+=end code
+
+C<vite build> writes out the EP templates and the client JavaScript.
+
+=begin code
+
+    // vite.config.ts
+    import { defineConfig } from 'vite'
+    import { barefoot } from '@barefootjs/mojolicious/vite'
+
+    export default defineConfig({
+      base: '/bf/',
+      publicDir: false,
+      build: { outDir: 'public/bf', emptyOutDir: true },
+      plugins: barefoot({ components: ['components'], templates: 'dist/templates' }),
+    })
+
+=end code
+
+On the Perl side, load the plugin, add the template directory, and print the
+scripts in the layout.
+
+=begin perl
+
+    plugin 'BarefootJS';
+    push @{ app->renderer->paths }, app->home->child('dist/templates');
+
+=end perl
+
+=begin code
+
+    <%== bf->scripts %>
+
+=end code
+
+The full code is in
+L<kobaken.co/demos/perl-advent-2026|https://github.com/kfly8/kobaken.co/tree/main/demos/perl-advent-2026>.
+
+A setup like this is something an AI can easily do for you.
+
+=head2 Wrapping up
+
+That was a proposal for a third option: no SPA and no SSR with Node.js, just
+TSX for the parts of a Perl app that need it, with BarefootJS.
+
+=cut
