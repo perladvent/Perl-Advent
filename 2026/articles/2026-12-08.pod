@@ -1,6 +1,6 @@
 Author: kobaken <kentafly88@gmail.com>
 Title: Perl meets TSX islands
-Topic: BarefootJS
+Topic: Mojolicious::Plugin::BarefootJS
 
 =encoding utf8
 
@@ -20,7 +20,7 @@ This article is going to tie itself to them, somewhat forcibly.
 
 =begin html
 
-<div style="position:relative;width:100%;padding-top:calc(56.25% + 45px)"><iframe src="https://slide.community/embed/@kfly8/perl-meets-tsx-islands" title="Perl meets TSX islands" loading="lazy" width="960" height="585" style="position:absolute;top:0;left:0;width:100%;height:100%;border:0" allowfullscreen></iframe></div>
+<div style="position:relative;width:100%;padding-top:calc(56.25% + 45px);margin:1.2em 0 1.8em"><iframe src="https://slide.community/embed/@kfly8/perl-meets-tsx-islands" title="Perl meets TSX islands" loading="lazy" width="960" height="585" style="position:absolute;top:0;left:0;width:100%;height:100%;border:0" allowfullscreen></iframe></div>
 
 =end html
 
@@ -53,36 +53,33 @@ with C<save.isPending()> while the request is in flight, and rolls the display
 back if the request fails. TSX can describe this kind of front-end behavior
 completely.
 
-=begin code
+  #!vim typescriptreact
+  'use client'
+  import { createSignal, createMutation, http } from '@barefootjs/client'
 
-    'use client'
-    import { createSignal, createMutation, http } from '@barefootjs/client'
+  export function ReadToggle(props: { id: number; read: boolean }) {
+    const [read, setRead] = createSignal(props.read)
+    const [, save] = createMutation(() =>
+      http.post(`/entries/${props.id}/read`, { read: read() }),
+    )
 
-    export function ReadToggle(props: { id: number; read: boolean }) {
-      const [read, setRead] = createSignal(props.read)
-      const [, save] = createMutation(() =>
-        http.post(`/entries/${props.id}/read`, { read: read() }),
-      )
-
-      const toggle = () => {
-        setRead(!read())
-        save().catch(() => setRead(!read()))
-      }
-
-      return (
-        <button type="button" className="read" aria-pressed={read()} disabled={save.isPending()} onClick={toggle}>
-          {read() ? '✓ Read' : 'Mark as read'}
-        </button>
-      )
+    const toggle = () => {
+      setRead(!read())
+      save().catch(() => setRead(!read()))
     }
 
-=end code
+    return (
+      <button type="button" className="read" aria-pressed={read()} disabled={save.isPending()} onClick={toggle}>
+        {read() ? '✓ Read' : 'Mark as read'}
+      </button>
+    )
+  }
 
 =head2 But I want it to run on Perl
 
 =begin html
 
-<div style="position:relative;width:100%;padding-top:calc(56.25% + 45px)"><iframe src="https://slide.community/embed/@kfly8/perl-meets-tsx-islands/3" title="Perl meets TSX islands" loading="lazy" width="960" height="585" style="position:absolute;top:0;left:0;width:100%;height:100%;border:0" allowfullscreen></iframe></div>
+<div style="position:relative;width:100%;padding-top:calc(56.25% + 45px);margin:1.2em 0 1.8em"><iframe src="https://slide.community/embed/@kfly8/perl-meets-tsx-islands/3" title="Perl meets TSX islands" loading="lazy" width="960" height="585" style="position:absolute;top:0;left:0;width:100%;height:100%;border:0" allowfullscreen></iframe></div>
 
 =end html
 
@@ -97,7 +94,7 @@ If it is a Perl application, I want to run it on Perl as it is.
 
 =begin html
 
-<div style="position:relative;width:100%;padding-top:calc(56.25% + 45px)"><iframe src="https://slide.community/embed/@kfly8/perl-meets-tsx-islands/4" title="Perl meets TSX islands" loading="lazy" width="960" height="585" style="position:absolute;top:0;left:0;width:100%;height:100%;border:0" allowfullscreen></iframe></div>
+<div style="position:relative;width:100%;padding-top:calc(56.25% + 45px);margin:1.2em 0 1.8em"><iframe src="https://slide.community/embed/@kfly8/perl-meets-tsx-islands/4" title="Perl meets TSX islands" loading="lazy" width="960" height="585" style="position:absolute;top:0;left:0;width:100%;height:100%;border:0" allowfullscreen></iframe></div>
 
 =end html
 
@@ -109,29 +106,23 @@ floating in a Perl page.
 
 Here is the setup:
 
-=begin code
-
-    npm i -D vite @barefootjs/vite @barefootjs/mojolicious @barefootjs/client @barefootjs/jsx
-    cpanm Mojolicious::Plugin::BarefootJS
-
-=end code
+  #!vim sh
+  npm i -D vite @barefootjs/vite @barefootjs/mojolicious @barefootjs/client @barefootjs/jsx
+  cpanm Mojolicious::Plugin::BarefootJS
 
 C<vite build> writes out the EP templates and the client JavaScript.
 
-=begin code
+  #!vim typescript
+  // vite.config.ts
+  import { defineConfig } from 'vite'
+  import { barefoot } from '@barefootjs/mojolicious/vite'
 
-    // vite.config.ts
-    import { defineConfig } from 'vite'
-    import { barefoot } from '@barefootjs/mojolicious/vite'
-
-    export default defineConfig({
-      base: '/bf/',
-      publicDir: false,
-      build: { outDir: 'public/bf', emptyOutDir: true },
-      plugins: barefoot({ components: ['components'], templates: 'dist/templates' }),
-    })
-
-=end code
+  export default defineConfig({
+    base: '/bf/',
+    publicDir: false,
+    build: { outDir: 'public/bf', emptyOutDir: true },
+    plugins: barefoot({ components: ['components'], templates: 'dist/templates' }),
+  })
 
 On the Perl side, load the plugin, add the template directory, and print the
 scripts in the layout.
@@ -143,11 +134,8 @@ scripts in the layout.
 
 =end perl
 
-=begin code
-
-    <%== bf->scripts %>
-
-=end code
+  #!vim mason
+  <%== bf->scripts %>
 
 The full code is in
 L<kobaken.co/demos/perl-advent-2026|https://github.com/kfly8/kobaken.co/tree/main/demos/perl-advent-2026>.
