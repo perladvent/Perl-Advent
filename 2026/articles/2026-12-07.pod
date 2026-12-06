@@ -1,0 +1,464 @@
+Author: Randal L. Schwartz <merlyn@stonehenge.com>
+Title: Rediscovering the Schwartzian Transform
+Topic: Schwartzian Transform
+
+=encoding utf8
+
+=for :html
+  <img src="schwartzian-transform.jpg" alt="Retro synthwave illustration of the Schwartzian Transform: Mapping 1 feeds into a vintage computer labelled Sorting, which feeds into Mapping 2">
+
+=for :html
+  <em>Editor's note: This article by Randal L. Schwartz was originally published as
+  <a rel="canonical" href="https://dev.to/gde/rediscovering-the-schwartzian-transform-why-i-had-to-comment-on-a-flutter-performance-article-30l0">Rediscovering the Schwartzian Transform: Why I Had to Comment on a Flutter Performance Article</a>
+  on dev.to (October 2, 2026). The story begins on comp.lang.perl, so it
+  seemed fitting to include it in this year's calendar. If you've already
+  read it on dev.to, skip to the <a href="#Update">update at the end</a>
+  to find out how things have progressed since the article was originally published. Many thanks to Randal for graciously allowing this republication. &mdash; Olaf Alders</em>
+
+=for :html
+  <hr>
+
+A few days ago, an article by Flutter developer Hammad Tariq popped up on my
+feed:
+L<"Rendering 10,000 Machine State Changes on a Timeline Without Freezing Flutter"|https://medium.com/@HammadTariq598/rendering-10-000-machine-state-changes-on-a-timeline-without-freezing-flutter-c4b846c2612f>.
+
+It was a solid piece of profiling detective work. Hammad was building a
+high-density timeline view in Flutter representing 10,000 machine state
+transitions. But every time the dataset loaded, the Flutter UI stuttered and
+dropped dozens of frames.
+
+Under a section humorously and aptly titled B<"The Original Sin">, the author
+identified the culprit:
+
+=begin vim dart
+
+    sorted.sort((a, b) => DateTime.parse(a.start).compareTo(DateTime.parse(b.start)));
+
+=end vim
+
+To fix the frame freeze, Hammad introduced a clever optimization: map each item
+to a temporary helper class holding the pre-computed timestamp, sort the list
+using that cached value, and unwrap it:
+
+=begin vim dart
+
+    // Step 1: Map to a wrapper holding the pre-computed sort key
+    final parsed = widget.activity.map(_ParsedActivity.new).toList();
+
+    // Step 2: Sort using the cheap, cached key
+    parsed.sort((a, b) => a.startUtc.compareTo(b.startUtc));
+
+    // Step 3: Unwrap and process down the pipeline
+
+=end vim
+
+The UI freeze disappeared. The timeline ran smoothly.
+
+When I read that section, I couldn't help but grin from ear to ear. As an
+engineer, watching someone independently discover an algorithmic optimization
+from first principles is pure joy.
+
+In this case, however, the moment was uniquely personal.
+
+I gently opened the comment section and left a quick note:
+
+=for :html
+  <blockquote><em>"Almost looks like you could have used a Schwartzian Transform. :)"</em></blockquote>
+
+Because in 1994, I was the one who posted that exact pattern to Usenet.
+
+=head2 A Quick Trip to 1994: The Birth of an Idiom
+
+Back in the early days of the web, on the Usenet newsgroup C<comp.lang.perl>,
+someone asked how to sort a list of strings by an expensive key: specifically,
+sorting filenames by their file modification dates without calling the
+expensive C<stat()> system call hundreds of thousands of times inside the
+comparison block.
+
+I replied with a one-liner:
+
+=begin perl
+
+    @sorted = map  { $_->[0] }
+              sort { $a->[1] <=> $b->[1] }
+              map  { [$_, expensive($_)] }
+              @original;
+
+=end perl
+
+Tom Christiansen dubbed it the B<"Schwartzian Transform">, and the name stuck
+across Wikipedia, CS textbooks, and standard libraries from Python (which built
+its famous DSU, Decorate-Sort-Undecorate, pattern directly on it) to Ruby,
+Lisp, and even a dedicated C<schwartzSort> function in the D language standard
+library.
+
+The principle is dead simple: B<Map → Sort → Map>.
+
+=for :html
+  <img src="schwartzian-transform-flow.svg" width="247" height="470" alt="Flowchart: Original Items (10,000 items) go through Map 1, extract key once, to Boxed Tuples (key: DateTime, item: T); Sort, compare cheap keys, gives Sorted Boxed Tuples; Map 2, unwrap item, gives Sorted Items (clean result)" style="display: block; margin: 1em auto; max-width: 100%; height: auto;">
+
+=head3 The Math Behind The UI Freeze
+
+Why does this matter so much in a client-side UI framework like Flutter?
+
+Sorting algorithms like Timsort or Quicksort have an average time complexity of
+C<O(N log N)> comparisons. For C<N = 10,000> items:
+
+=for :html
+  <blockquote><code>N * log2(N) ≈ 10,000 * 13.3 ≈ 133,000 comparisons</code></blockquote>
+
+In the naive implementation:
+
+=begin vim dart
+
+    sorted.sort((a, b) => DateTime.parse(a.start).compareTo(DateTime.parse(b.start)));
+
+=end vim
+
+Because each comparison evaluates both C<a> and C<b>, you aren't calling
+C<DateTime.parse()> 10,000 times. You are calling it B<over 215,000 times!>
+
+Parsing an ISO-8601 string requires regex/substring slicing, bounds checking,
+calendar math, and heap allocation. Doing that 215,000 times on a mobile device
+or browser main isolate easily eats 200ms to 600ms of CPU time.
+
+In Flutter, your frame budget is B<16ms> (for 60 FPS) or B<8ms> (for 120 FPS).
+Dropping 200ms+ of synchronous computation directly onto the UI thread
+guarantees an unskippable freeze.
+
+By applying the Schwartzian Transform:
+
+=over 4
+
+=item 1.
+
+C<DateTime.parse()> is called B<exactly N times> (10,000 times).
+
+=item 2.
+
+The comparison callback only compares pre-computed integers/microsecond
+timestamps (C<< a.key.compareTo(b.key) >>).
+
+=item 3.
+
+The items are unwrapped back to the original list.
+
+=back
+
+=head2 "Wait, Doesn't C<package:collection> Solve This?"
+
+When I talk to modern Dart developers about sorting by a derived key, the
+immediate reaction is usually:
+
+=for :html
+  <blockquote><em>"Randal, we don't need a custom pattern for this! Dart's official
+  <code>package:collection</code> already has an extension method called
+  <code>sortedBy</code>!"</em></blockquote>
+
+It sounds reasonable. You might be tempted to write:
+
+=begin vim dart
+
+    import 'package:collection/collection.dart';
+
+    final sorted = widget.activity.sortedBy((a) => DateTime.parse(a.start));
+
+=end vim
+
+It looks concise, idiomatic, and clean.
+
+B<Except it doesn't solve the problem.>
+
+If you inspect the actual implementation of C<sortedBy> inside
+L<package:collection/src/iterable_extensions.dart|https://github.com/dart-lang/core/blob/main/pkgs/collection/lib/src/iterable_extensions.dart>:
+
+=begin vim dart
+
+    List<T> sortedBy<K extends Comparable<K>>(K Function(T element) keyOf) {
+      var elements = [...this];
+      mergeSortBy<T, K>(elements, keyOf, compareComparable);
+      return elements;
+    }
+
+=end vim
+
+Dig deeper into C<mergeSortBy> and C<_movingInsertionSort> in
+C<algorithms.dart>, and you will find lines like this:
+
+=begin vim dart
+
+    while (min < max) {
+      var mid = min + ((max - min) >> 1);
+      if (compare(elementKey, keyOf(target[mid])) < 0) { // <-- keyOf is called inside the loop!
+        max = mid;
+      } else {
+        min = mid + 1;
+      }
+    }
+
+=end vim
+
+C<package:collection>'s C<sortedBy> B<does not cache the keys!> It
+re-evaluates C<keyOf(element)> during merges and binary searches.
+
+Let's look at the hard numbers.
+
+=head2 The Benchmark: Naive vs. C<package:collection> vs. Schwartzian
+
+I ran a rigorous benchmark on a 10,000-element list of ISO-8601 timestamped
+items on modern Dart:
+
+=begin vim dart
+
+    // 1. Naive sort
+    items.sort((a, b) => DateTime.parse(a.start).compareTo(DateTime.parse(b.start)));
+
+    // 2. package:collection sortedBy
+    items.sortedBy((a) => DateTime.parse(a.start));
+
+    // 3. Modern Schwartzian Transform
+    items.schwartzianSortedBy((a) => DateTime.parse(a.start));
+
+=end vim
+
+Here are the results:
+
+=for :html
+  <table>
+    <thead>
+      <tr>
+        <th style="text-align: left">Sorting Strategy</th>
+        <th style="text-align: center">Key Evaluations (<code>DateTime.parse</code>)</th>
+        <th style="text-align: center">Execution Time</th>
+        <th style="text-align: center">vs. Naive Sort</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Naive <code>List.sort()</code></strong></td>
+        <td style="text-align: center"><strong>215,462</strong></td>
+        <td style="text-align: center"><strong>186 ms</strong></td>
+        <td style="text-align: center">Baseline (UI freezes)</td>
+      </tr>
+      <tr>
+        <td><strong><code>package:collection</code> <code>sortedBy()</code></strong></td>
+        <td style="text-align: center"><strong>127,590</strong></td>
+        <td style="text-align: center"><strong>107 ms</strong></td>
+        <td style="text-align: center">1.7x faster (Still drops frames)</td>
+      </tr>
+      <tr>
+        <td><strong>Schwartzian Transform</strong></td>
+        <td style="text-align: center"><strong>10,000 (Exactly N)</strong></td>
+        <td style="text-align: center"><strong>14 ms</strong></td>
+        <td style="text-align: center"><strong>13.3x faster (Smooth 60 FPS)</strong></td>
+      </tr>
+    </tbody>
+  </table>
+
+C<package:collection>'s C<sortedBy> reduces key evaluations from 215,000 down
+to 127,000 because Merge Sort makes fewer total comparisons than Dart's
+dual-pivot QuickSort. But it is still executing B<117,000 redundant
+C<DateTime.parse()> calls!>
+
+Only the Schwartzian Transform achieves the theoretical minimum: B<exactly
+10,000 evaluations>. At 14 milliseconds, the work fits neatly inside an
+animation tick without locking the isolate.
+
+=head2 Modern Dart 3: Zero Boilerplate with Records
+
+In Hammad's article, their fix required declaring a dedicated helper class:
+
+=begin vim dart
+
+    class _ParsedActivity {
+      final Activity activity;
+      final DateTime startUtc;
+      _ParsedActivity(this.activity) : startUtc = DateTime.parse(activity.start);
+    }
+
+=end vim
+
+Creating throwaway wrapper classes for every sort operation clutters your
+codebase with boilerplate, noise, and intermediate data transfers.
+
+In 1994, Perl used untyped anonymous array references (C<[$item, $key]>). In
+early Dart, you had to choose between custom classes or untyped
+C<< Map<String, dynamic> >> maps with runtime casting.
+
+B<In modern Dart 3, Records give us the best of both worlds: zero boilerplate,
+strict compile-time types, and zero throwaway classes.>
+
+Here is the entire transformation as a single Dart expression:
+
+=begin vim dart
+
+    final sorted = [
+      for (final item in widget.activity)
+        (key: DateTime.parse(item.start), item: item),
+    ]
+      ..sort((a, b) => a.key.compareTo(b.key));
+
+    final result = [for (final entry in sorted) entry.item];
+
+=end vim
+
+No class declarations. No dynamic casting. The compiler infers the
+intermediate list as C<< List<({DateTime key, Activity item})> >>. It is
+strictly typed, efficient, and immediately legible.
+
+=head2 Packaging It Up: The C<Iterable> Extension
+
+We can make this completely seamless and reusable across your entire Flutter
+app by creating an extension on C<< Iterable<T> >>.
+
+Let's mirror the API conventions of C<package:collection>, but explicitly
+optimize for expensive keys:
+
+=begin vim dart
+
+    extension SchwartzianSortExtension<T> on Iterable<T> {
+      /// Sorts elements by an expensive key using the Schwartzian Transform
+      /// (Decorate-Sort-Undecorate).
+      ///
+      /// Guarantees that [keyOf] is invoked **exactly once** per element (O(N) calls),
+      /// caching the derived keys in lightweight Dart 3 records during sorting.
+      List<T> sortedByExpensive<K extends Comparable<K>>(K Function(T item) keyOf) {
+        final boxed = [
+          for (final item in this) (key: keyOf(item), item: item),
+        ]..sort((a, b) => a.key.compareTo(b.key));
+
+        return [for (final entry in boxed) entry.item];
+      }
+
+      /// Sorts elements by an expensive key using a custom [compare] function.
+      List<T> sortedByCompareExpensive<K>(
+        K Function(T item) keyOf,
+        int Function(K a, K b) compare,
+      ) {
+        final boxed = [
+          for (final item in this) (key: keyOf(item), item: item),
+        ]..sort((a, b) => compare(a.key, b.key));
+
+        return [for (final entry in boxed) entry.item];
+      }
+    }
+
+=end vim
+
+Now, that frame-dropping hot path in your Flutter timeline widget collapses to
+a one-line call:
+
+=begin vim dart
+
+    // Clean, declarative, and 13x faster:
+    final sortedActivities = widget.activity.sortedByExpensive(
+      (a) => DateTime.parse(a.start),
+    );
+
+=end vim
+
+Or, if your parsing function is a top-level function or constructor tearoff:
+
+=begin vim dart
+
+    final sortedDates = rawDateStrings.sortedByExpensive(DateTime.parse);
+
+=end vim
+
+=head2 When Should You Use This?
+
+Like all architectural idioms, the Schwartzian Transform involves a trade-off:
+B<CPU cycles vs. temporary heap allocations.>
+
+Because it allocates a temporary list of lightweight records, you should use it
+judiciously:
+
+=head3 ✅ Use C<sortedByExpensive> when:
+
+=over 4
+
+=item *
+
+B<The key transformation is non-trivial>: Parsing ISO-8601 dates, evaluating
+regular expressions, decoding JSON fragments, reading metadata from disk, or
+hashing strings.
+
+=item *
+
+B<The collection is moderately large>: Sorting hundreds or thousands of items
+where C<O(N log N)> repeated calculations will blow through your 16ms frame
+budget.
+
+=item *
+
+B<The key cannot be permanently stored> on the model object because the model
+is an immutable DTO from a third-party package or network schema.
+
+=back
+
+=head3 ❌ Stick with standard C<sort()> or C<package:collection> when:
+
+=over 4
+
+=item *
+
+B<The key is already a primitive property access>: e.g.,
+C<< list.sortedBy((e) => e.age) >> or C<< list.sortedBy((e) => e.timestamp) >>.
+Accessing a field that is already an integer or C<DateTime> is virtually
+instantaneous. In that case, allocating intermediate records adds unnecessary
+memory churn.
+
+=back
+
+=head2 Full Circle
+
+It is always fascinating to see how the core principles of software
+engineering persist across decades and languages.
+
+Whether it was Perl in 1994, Python in the 2000s, or Flutter on a 120Hz mobile
+display in 2026, the laws of algorithmic complexity don't change: B<if
+calculating something is expensive, calculate it once.>
+
+With Dart 3's records and extensions, we finally have the cleanest, most
+type-safe syntax the Schwartzian Transform has ever enjoyed.
+
+And to Hammad: thank you for a great article and for profiling the problem so
+clearly. You arrived at the exact right solution. Now you know the 30-year
+history behind it!
+
+I<(Curious about the original 1994 Usenet thread and the folklore behind the
+name? Check out
+L<The History of the Schwartzian Transform|https://www.perl.com/article/the-history-of-the-schwartzian-transform/>
+on Perl.com.)>
+
+=for :html
+  <hr>
+
+=head2 Update
+
+I<Randal informed me that there's an update to the story: the behavior of the
+Schwartzian Transform will be available soon in the standard (Google-authored)
+Dart C<package:collection>. The
+L<PR|https://github.com/dart-lang/core/pull/1030> has been approved, and is
+just waiting on landing and a new pub.dev push. -- Olaf Alders>
+
+=for :html
+  <hr>
+
+=head2 About the author
+
+I<Randal L. Schwartz is a Google Developer Expert (GDE) for Dart & Flutter and
+veteran software architect.>
+
+=over 4
+
+=item *
+
+📺 Watch deep dives and walkthroughs on YouTube:
+L<@RandalOnDartAndFlutter|https://www.youtube.com/@RandalOnDartAndFlutter>
+
+=item *
+
+💻 Connect on GitHub: L<@RandalSchwartz|https://github.com/RandalSchwartz>
+
+=back
