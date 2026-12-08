@@ -11,8 +11,8 @@ my $root = path( $FindBin::Bin, '..' )->realpath;
 
 # A fake repo whose build/render steps and chown/http_this just log their args.
 # The http_this stub runs $SERVE, so a test can act while the preview serves;
-# the render stub fails while a file named "fail" exists and takes 2s while
-# one named "slow" does.
+# the render stub fails while a file named "fail" exists, and while one named
+# "slow" does it creates var/rendering, then takes 2s.
 my $fake = path( tempdir( CLEANUP => 1 ) );
 # Logs go in a subdirectory, out of the watched one.
 my $log  = $fake->child( 'var', 'log' )->touchpath;
@@ -23,7 +23,7 @@ my %stub = (
     'script/build-site.sh'      => 'exit "${BUILD_RC:-0}"',
     'script/preview-article.sh' => <<"SH",
 [ -e fail ] && exit 1
-[ -e slow ] && { sleep 2; echo render-done >> "$log"; }
+[ -e slow ] && { touch var/rendering; sleep 2; echo render-done >> "$log"; }
 exit "\${RENDER_RC:-0}"
 SH
     'bin/chown'                 => '',
@@ -36,8 +36,9 @@ for my $file ( keys %stub ) {
     $fake->child($file)->chmod(0755);
 }
 
-# Run as root (as CI does), the handback also chowns every file in the fake
-# repo with `chown -h`; $raw keeps those lines, the returned log drops them.
+# Run as root (as CI does), the handback chowns root-owned files in 2026/ with
+# `chown -h`. Only the root subtest creates 2026/; $raw keeps those lines, and
+# the returned log drops them so other subtests stay the same as root.
 my $raw;
 
 sub preview {
@@ -46,14 +47,26 @@ sub preview {
     local $ENV{PATH} = "$fake/bin:$ENV{PATH}";
     local @ENV{ keys %$env } = values %$env;
     my $err = $fake->child( 'var', 'stderr' );
-    my $rc  = eval {
+    # In its own process group, so a timeout can stop all of it.
+    my $pid = fork // die "fork: $!";
+    if ( !$pid ) {
+        setpgrp 0, 0;
+        exec 'sh', '-c', 'err=$1; shift; exec bash "$@" >/dev/null 2>"$err"',
+            '_', $err, $fake->child( 'script', 'docker-preview.sh' );
+        die "exec: $!";
+    }
+    my $rc = eval {
         local $SIG{ALRM} = sub { die "timed out\n" };
         alarm 20;
-        system 'sh', '-c', 'err=$1; shift; bash "$@" >/dev/null 2>"$err"',
-            '_', $err, $fake->child( 'script', 'docker-preview.sh' );
+        waitpid $pid, 0;
         alarm 0;
         $? >> 8;
-    } // do { fail "preview: $@"; -1 };
+    } // do {
+        kill 'KILL', -$pid;
+        waitpid $pid, 0;
+        fail "preview: $@";
+        -1;
+    };
     $raw = $log->slurp;
     my $plain = join '', grep { !/^chown -h / } split /^/m, $raw;
     return ( $rc, $plain, $err->slurp );
@@ -163,23 +176,27 @@ subtest 'SIGTERM during the first build' => sub {
 subtest 'SIGTERM during a re-render' => sub {
     my ( $rc, $log ) = preview(
         {   %base,
-            SERVE => 'sleep 1.5; touch slow; sleep 1.2; kill -TERM $PPID; sleep 5',
+            SERVE => 'sleep 1.5; touch slow;'
+                . ' until [ -e var/rendering ]; do sleep 0.1; done;'
+                . ' kill -TERM $PPID; sleep 5',
         }
     );
     is $rc, 143, 'exits as terminated';
     like $log, qr{^preview-article\.sh a\.pod\nrender-done\nchown -R -- 1:2 out\n\z}m,
         'lets the render finish, then hands out/ back';
-    $fake->child('slow')->remove;
+    $fake->child($_)->remove for qw( slow var/rendering );
 };
 
 subtest 'hands back root-owned files' => sub {
     plan skip_all => 'needs root' if $>;
-    $fake->child($_)->touchpath for qw( 2026/articles/x 2026/linked );
+    $fake->child($_)->touchpath for qw( 2026/articles/x 2026/linked 2026/mine );
+    chown 1, 2, "$fake/2026/mine" or die "chown: $!";
     link "$fake/2026/linked", "$fake/2026/link2" or die "link: $!";
     preview( { %base, SERVE => 'true' } );
     like $raw, qr{^chown -h -- 1:2 .*2026/articles/x}m, 'chowns files in 2026/';
     unlike $raw, qr{^chown -h .*\ba\.pod}m, 'leaves the rest of the checkout';
     unlike $raw, qr{^chown -h .*2026/link}m, 'skips hard-linked files';
+    unlike $raw, qr{^chown -h .*2026/mine}m, 'leaves files not owned by root';
     $fake->child('2026')->remove_tree;
 };
 

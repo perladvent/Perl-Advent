@@ -126,8 +126,8 @@ make preview-docker ARTICLE=2026/incoming/your-article.pod
 This renders the article as door 1 into your local `out/` and serves it at
 http://127.0.0.1:8026/2026/2026-12-01.html. Each time you save the article it
 is re-rendered within a second or two, so just refresh the browser. Press
-`Ctrl+C` to stop; a build or render already running finishes first (up to a
-minute).
+`Ctrl+C` to stop; a build or render already running finishes first, if it
+does within a minute.
 
 Files directly beside the article and in a `static/` subdirectory next to it
 are watched, so adding or replacing an image there re-renders too. The preview

@@ -10,7 +10,8 @@ use Path::Tiny qw( path );
 my $root = path( $FindBin::Bin, '..' )->realpath;
 
 # A fake repo with a fixed deps tag and a docker stub that logs its args.
-# With PULL set, `docker pull` prints it as its error and fails.
+# With PULL set, `docker pull` prints it as its error and fails; with
+# PULL_WARN set, it prints that and succeeds.
 my $fake = path( tempdir( CLEANUP => 1 ) );
 my $log  = $fake->child('log');
 $fake->child('script')->mkpath;
@@ -21,6 +22,7 @@ my %stub = (
 echo "docker $*" >> "$LOG"
 [ "$1" = pull ] || exit 0
 [ -z "${PULL:-}" ] || { echo "$PULL" >&2; exit 1; }
+[ -z "${PULL_WARN:-}" ] || echo "$PULL_WARN" >&2
 SH
 );
 for my $file ( keys %stub ) {
@@ -62,6 +64,14 @@ subtest 'pull' => sub {
 docker pull --platform linux/amd64 $image:deps-abc
 docker tag $image:deps-abc perl-advent:latest
 LOG
+};
+
+subtest 'pull with a warning' => sub {
+    my $warn = 'WARNING: image platform does not match host';
+    my ( $rc, $log, $err ) = image( { PULL_WARN => $warn } );
+    is $rc, 0, 'exits 0';
+    like $log, qr{^docker tag }m, 'tags the image';
+    like $err, qr{\Q$warn\E}, 'shows the warning';
 };
 
 subtest 'no published image' => sub {

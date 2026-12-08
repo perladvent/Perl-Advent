@@ -68,8 +68,10 @@ watch_article() {
 # Taken before the build, so a save during the first render still re-renders.
 first="$(snapshot)"
 
+# Holds the exit status for the signal that asked to stop.
 stopping=""
-trap 'stopping=1' TERM INT
+trap 'stopping=143' TERM
+trap 'stopping=130' INT
 
 rc=0
 # The preview only renders 2026, so skip the other years (slow under emulation).
@@ -77,7 +79,7 @@ bash script/build-site.sh --single-year 2026 || rc=$?
 [[ $rc -ne 0 ]] || bash script/preview-article.sh "$ARTICLE" || rc=$?
 give_back
 [[ $rc -eq 0 ]] || exit "$rc"
-[[ -z "$stopping" ]] || exit 143
+[[ -z "$stopping" ]] || exit "$stopping"
 
 watch_article "$first" &
 watcher=$!
@@ -85,6 +87,8 @@ http_this out --host 0.0.0.0 --port "$PORT" --autoindex &
 server=$!
 
 trap 'kill -TERM "$server" 2>/dev/null || true' TERM INT
+# A signal that came while the jobs started only set $stopping.
+[[ -z "$stopping" ]] || kill -TERM "$server" 2>/dev/null || true
 wait "$server" || rc=$?
 wait "$server" 2>/dev/null || true
 kill -TERM "$watcher" 2>/dev/null || true
