@@ -35,13 +35,33 @@ This approach allows `rm -rf out` to run safely inside the container without del
 
 ## Basic Usage
 
-### Build the Docker Image
+### Get the Docker Image
 
 ```bash
-docker compose build
+script/docker-image.sh
 ```
 
-This creates the `perl-advent:latest` image with all dependencies installed. You only need to rebuild if the Dockerfile changes.
+This pulls the image published to GHCR (`ghcr.io/perladvent/perl-advent`) for
+your checkout's build inputs (the `Dockerfile`, `.dockerignore`, `cpanfile` and
+`inc/` submodules) and tags it `perl-advent:latest`, the name
+`docker-compose.yml` runs. If no published image matches, for example on a
+branch that changes the `cpanfile`, it builds one locally with
+`docker compose build` instead, which takes several minutes.
+
+To use the newest published image whatever your build inputs, run
+`TAG=latest script/docker-image.sh`.
+
+The image is `linux/amd64` only, so on Apple Silicon it runs under emulation.
+To pull it by hand, name the platform:
+
+```bash
+docker pull --platform linux/amd64 ghcr.io/perladvent/perl-advent:latest
+docker tag ghcr.io/perladvent/perl-advent:latest perl-advent:latest
+```
+
+Maintainers publish the image by running the "Publish Docker image" workflow
+on `main` (see `.github/workflows/docker-publish.yml`). Re-run it after changing
+any of the build inputs above.
 
 ### Build the Site
 
@@ -104,12 +124,18 @@ make preview-docker ARTICLE=2026/incoming/your-article.pod
 ```
 
 This renders the article as door 1 into your local `out/` and serves it at
-http://127.0.0.1:8026/2026/2026-12-01.html. It uses Compose Watch (Docker
-Compose 2.32 or later): each time you save the article it is re-rendered, so
-just refresh the browser. Press `Ctrl+C` to stop.
+http://127.0.0.1:8026/2026/2026-12-01.html. Each time you save the article it
+is re-rendered within a second or two, so just refresh the browser. Press
+`Ctrl+C` to stop.
 
 The whole directory holding the article is watched, so adding or replacing an
 image beside it re-renders too.
+
+`make preview-docker` gets the image with `script/docker-image.sh` and
+fetches the `inc/` submodules (`make init`). The container mounts your
+checkout, so it renders your working copy, saved but uncommitted changes
+included. Docker must be able to share the checkout's path: Colima, for
+example, shares only your home directory by default.
 
 To reach the preview from other devices on your tailnet, run
 `make preview-docker-tailnet ARTICLE=...` instead. It binds to this host's
@@ -164,7 +190,9 @@ Both the `test.yml` and `build.yml` workflows use Docker Compose to ensure consi
 
 ### Docker Layer Caching
 
-Both workflows use GitHub Actions cache (`type=gha`) to share Docker layers between workflow runs and across different workflows. This means:
+CI first tries to pull the published image for the commit's build inputs
+(`.github/actions/docker-image`, which runs `script/docker-image.sh
+--pull-only`). Only when none exists does it build, and then both workflows use GitHub Actions cache (`type=gha`) to share Docker layers between workflow runs and across different workflows. This means:
 
 - The first workflow run builds all layers (~5 minutes)
 - Subsequent runs reuse cached layers (~30 seconds)
@@ -245,6 +273,16 @@ docker compose build --no-cache
 ### Container Can't Access Local Files
 
 Make sure you're running commands from the repository root (where `docker-compose.yml` is located). The `.:/app` mount assumes you're in the correct directory.
+
+If `/app` is empty inside the container (for example
+`script/docker-preview.sh: No such file or directory`), Docker can't see the
+checkout's path. Docker Desktop and Colima share only some host paths; move
+the checkout under your home directory or add the path to the VM's mounts.
+
+### No Matching Manifest for linux/arm64
+
+The published image is `linux/amd64` only. Pull with
+`--platform linux/amd64`, or use `script/docker-image.sh`, which does.
 
 ### Out of Disk Space
 

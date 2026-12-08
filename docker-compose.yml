@@ -34,9 +34,11 @@ services:
     depends_on:
       - perl-advent
 
-  # Single-article preview: `make preview-docker ARTICLE=...`. Saving the
-  # article, or an image beside it, syncs it in and re-renders (Compose Watch,
-  # Compose >= 2.32). PREVIEW_HOST (e.g. a tailnet IP) binds beyond loopback.
+  # Single-article preview: `make preview-docker ARTICLE=...`. The checkout is
+  # mounted, so the image supplies only the toolchain: a pulled image renders
+  # your working copy, the render lands in your out/, and saving the article
+  # or an image beside it re-renders (script/docker-preview.sh polls for it).
+  # PREVIEW_HOST (e.g. a tailnet IP) binds beyond loopback.
   preview:
     profiles: [preview]
     build:
@@ -47,7 +49,7 @@ services:
     ports:
       - '${PREVIEW_HOST:-127.0.0.1}:${PORT:-8026}:${PORT:-8026}'
     volumes:
-      - ./out:/app/out  # Bind mount so the preview lands on the host
+      - .:/app
     environment:
       ARTICLE: ${ARTICLE:-}
       PORT: ${PORT:-8026}
@@ -55,22 +57,8 @@ services:
       PREVIEW_HOST: ${PREVIEW_HOST:-}
       # Root-owned output would break a later host `make site`, so hand it back.
       HOST_UID_GID: ${HOST_UID_GID:-}
-    command: bash script/docker-preview.sh --serve
+    command: bash script/docker-preview.sh
     init: true
-    develop:
-      watch:
-        # Watch the article's directory so image changes re-render too.
-        # Compose validates every service, and rejects a blank path even unused.
-        - action: sync+exec
-          path: ${ARTICLE_DIR:-ARTICLE_DIR-not-set}
-          target: /app/${ARTICLE_DIR:-}
-          # A bare ARTICLE=foo.pod makes this the repo root; never react to the
-          # render's own output (./out is bind-mounted) or to git internals.
-          ignore:
-            - out/
-            - .git/
-          exec:
-            command: bash script/docker-preview.sh
 
 volumes:
   build-output:  # Named volume persists between runs
