@@ -1,14 +1,18 @@
 #!/bin/bash
 #
 # Container side of `make preview-docker`: build the site, render the article,
-# then serve out/ and re-render whenever a file beside the article changes.
-# out/ goes back to HOST_UID_GID after every render, even a failed one, since
-# the container runs as root and root-owned output would break a later host
+# then serve out/ and re-render whenever a file beside the article (or in the
+# static/ subdirectory preview-article.sh also reads images from) changes.
+# The container runs as root, so after every render, even a failed one, files
+# it wrote go back to HOST_UID_GID; root-owned files would break a later host
 # `make site`.
 #
 # The checkout is bind-mounted, so this polls it rather than using Compose
 # Watch, which ignores bind-mounted paths. Polling also catches saves on Docker
 # VMs (Colima, Docker Desktop) that don't forward inotify events.
+#
+# On SIGTERM (Ctrl-C on `docker compose up`) it stops the server and lets an
+# in-flight render finish, so the render's cleanup removes what it staged.
 #
 # Usage (env: ARTICLE, HOST_UID_GID, PORT):
 #   script/docker-preview.sh
@@ -19,37 +23,63 @@ cd "$(dirname "$0")/.."
 # Fail before the slow site build, not after it.
 [[ -f "${ARTICLE:-}" ]] || { echo "error: no such file: ${ARTICLE:-}" >&2; exit 1; }
 
-give_back_out() {
-    if [[ -n "${HOST_UID_GID:-}" ]]; then
-        chown -R -- "$HOST_UID_GID" out || echo "warning: could not chown out/" >&2
-    fi
+give_back() {
+    [[ -n "${HOST_UID_GID:-}" ]] || return 0
+    chown -R -- "$HOST_UID_GID" out || echo "warning: could not chown out/" >&2
+    # Anything else a build or render left behind, e.g. 2026/articles/.
+    find . \( -path ./.git -o -path ./inc -o -path ./out \) -prune \
+        -o -user 0 -exec chown -h -- "$HOST_UID_GID" {} + \
+        || echo "warning: could not chown files written as root" >&2
 }
 
-# Changes when any file in the article's directory (e.g. an image) does.
+# Changes when any file the render reads from does. Never fails, so a file
+# vanishing mid-poll (an editor's rename-on-save) can't end the watcher.
 snapshot() {
-    find "$(dirname "$ARTICLE")" -maxdepth 1 -type f -printf '%T@ %s %p\n' | sort
+    local dir
+    dir="$(dirname "$ARTICLE")"
+    perl -MTime::HiRes=stat -e '
+        for my $dir (@ARGV) {
+            opendir my $dh, $dir or next;
+            for my $name (sort readdir $dh) {
+                my $path = "$dir/$name";
+                my @st = stat $path or next;
+                print "$st[9] $st[7] $path\n" if -f $path;
+            }
+        }' "$dir" "$dir/static" || true
 }
 
 watch_article() {
-    local last now
-    last="$(snapshot)"
-    while sleep 1; do
+    local last="$1" now stop=""
+    trap 'stop=1' TERM
+    while sleep 1 && [[ -z "$stop" ]]; do
         now="$(snapshot)"
         [[ "$now" != "$last" ]] || continue
         last="$now"
         echo "Change detected; re-rendering $ARTICLE"
         bash script/preview-article.sh "$ARTICLE" \
             || echo "Render failed; fix the article and save again" >&2
-        give_back_out
+        give_back
     done
 }
+
+# Taken before the build, so a save during the first render still re-renders.
+first="$(snapshot)"
 
 rc=0
 # The preview only renders 2026, so skip the other years (slow under emulation).
 bash script/build-site.sh --single-year 2026 || rc=$?
 [[ $rc -ne 0 ]] || bash script/preview-article.sh "$ARTICLE" || rc=$?
-give_back_out
+give_back
 [[ $rc -eq 0 ]] || exit "$rc"
 
-watch_article &
-exec http_this out --host 0.0.0.0 --port "$PORT" --autoindex
+watch_article "$first" &
+watcher=$!
+http_this out --host 0.0.0.0 --port "$PORT" --autoindex &
+server=$!
+
+trap 'kill -TERM "$server" 2>/dev/null || true' TERM INT
+wait "$server" || rc=$?
+wait "$server" 2>/dev/null || true
+kill -TERM "$watcher" 2>/dev/null || true
+wait "$watcher" || true
+exit "$rc"

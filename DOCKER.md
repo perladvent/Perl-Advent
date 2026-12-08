@@ -42,14 +42,14 @@ script/docker-image.sh
 ```
 
 This pulls the image published to GHCR (`ghcr.io/perladvent/perl-advent`) for
-your checkout's build inputs (the `Dockerfile`, `.dockerignore`, `cpanfile` and
+the build inputs committed at `HEAD` (the `Dockerfile`, `.dockerignore`, `cpanfile` and
 `inc/` submodules) and tags it `perl-advent:latest`, the name
 `docker-compose.yml` runs. If no published image matches, for example on a
 branch that changes the `cpanfile`, it builds one locally with
 `docker compose build` instead, which takes several minutes.
 
 To use the newest published image whatever your build inputs, run
-`TAG=latest script/docker-image.sh`.
+`PERL_ADVENT_IMAGE_TAG=latest script/docker-image.sh`.
 
 The image is `linux/amd64` only, so on Apple Silicon it runs under emulation.
 To pull it by hand, name the platform:
@@ -126,10 +126,11 @@ make preview-docker ARTICLE=2026/incoming/your-article.pod
 This renders the article as door 1 into your local `out/` and serves it at
 http://127.0.0.1:8026/2026/2026-12-01.html. Each time you save the article it
 is re-rendered within a second or two, so just refresh the browser. Press
-`Ctrl+C` to stop.
+`Ctrl+C` to stop; if a re-render is running, it finishes first.
 
-The whole directory holding the article is watched, so adding or replacing an
-image beside it re-renders too.
+Files directly beside the article and in a `static/` subdirectory next to it
+are watched, so adding or replacing an image there re-renders too. The preview
+builds only 2026, so links to other years and the archives 404.
 
 `make preview-docker` gets the image with `script/docker-image.sh` and
 fetches the `inc/` submodules (`make init`). The container mounts your
@@ -192,7 +193,9 @@ Both the `test.yml` and `build.yml` workflows use Docker Compose to ensure consi
 
 CI first tries to pull the published image for the commit's build inputs
 (`.github/actions/docker-image`, which runs `script/docker-image.sh
---pull-only`). Only when none exists does it build, and then both workflows use GitHub Actions cache (`type=gha`) to share Docker layers between workflow runs and across different workflows. This means:
+--pull-only`). Only when none exists does it build.
+
+When building, both workflows use GitHub Actions cache (`type=gha`) to share Docker layers between workflow runs and across different workflows. This means:
 
 - The first workflow run builds all layers (~5 minutes)
 - Subsequent runs reuse cached layers (~30 seconds)

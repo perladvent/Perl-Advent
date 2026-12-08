@@ -37,7 +37,7 @@ services:
   # Single-article preview: `make preview-docker ARTICLE=...`. The checkout is
   # mounted, so the image supplies only the toolchain: a pulled image renders
   # your working copy, the render lands in your out/, and saving the article
-  # or an image beside it re-renders (script/docker-preview.sh polls for it).
+  # or an image beside it (or in static/) re-renders (script/docker-preview.sh polls for it).
   # PREVIEW_HOST (e.g. a tailnet IP) binds beyond loopback.
   preview:
     profiles: [preview]
@@ -50,6 +50,8 @@ services:
       - '${PREVIEW_HOST:-127.0.0.1}:${PORT:-8026}:${PORT:-8026}'
     volumes:
       - .:/app
+      # The preview never writes git metadata; keep the image away from hooks.
+      - ./.git:/app/.git:ro
     environment:
       ARTICLE: ${ARTICLE:-}
       PORT: ${PORT:-8026}
@@ -59,6 +61,8 @@ services:
       HOST_UID_GID: ${HOST_UID_GID:-}
     command: bash script/docker-preview.sh
     init: true
+    # Room for an in-flight render (slow under emulation) to finish on Ctrl-C.
+    stop_grace_period: 1m
 
 volumes:
   build-output:  # Named volume persists between runs
