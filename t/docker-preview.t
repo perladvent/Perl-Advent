@@ -41,6 +41,9 @@ for my $file ( keys %stub ) {
 # `chown -h`. Only the root subtest creates 2026/; $raw keeps those lines, and
 # the returned log drops them so other subtests stay the same as root.
 my $raw;
+# Seconds to wait before killing what the preview left behind, so a test can
+# see whether a stub it abandoned goes on running.
+our $linger = 0;
 
 sub preview {
     my ($env) = @_;
@@ -52,6 +55,8 @@ sub preview {
     my $pid = fork // die "fork: $!";
     if ( !$pid ) {
         setpgrp 0, 0;
+        # Bash can't trap a signal ignored on entry, e.g. INT under `prove &`.
+        $SIG{$_} = 'DEFAULT' for qw( INT TERM );
         exec 'sh', '-c', 'err=$1; shift; exec bash "$@" >/dev/null 2>"$err"',
             '_', $err, $fake->child( 'script', 'docker-preview.sh' );
         warn "exec: $!\n";
@@ -70,6 +75,7 @@ sub preview {
         fail "preview: $@";
         -1;
     };
+    sleep $linger;
     kill 'KILL', -$pid;    # Whatever the preview left behind, e.g. a stub's sleep
     $raw = $log->slurp;
     my $plain = join '', grep { !/^chown -h / } split /^/m, $raw;
@@ -157,6 +163,7 @@ subtest 'a failed re-render keeps watching' => sub {
 for my $case ( [ TERM => 143 ], [ INT => 130 ] ) {
     my ( $sig, $status ) = @$case;
     subtest "SIG$sig while serving" => sub {
+        local $linger = 3;
         my ($rc) = preview(
             {   %base,
                 SERVE => "sleep 1; kill -$sig \$PPID; sleep 2;"

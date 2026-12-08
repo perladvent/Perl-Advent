@@ -11,8 +11,9 @@
 # Watch, which ignores bind-mounted paths. Polling also catches saves on Docker
 # VMs (Colima, Docker Desktop) that don't forward inotify events.
 #
-# On SIGTERM (Ctrl-C on `docker compose up`) it lets a running build or render
-# finish, so the render's cleanup removes what it staged, then stops.
+# On SIGTERM (Ctrl-C on `docker compose up`) or SIGINT it lets a running build
+# or render finish, so the render's cleanup removes what it staged, then stops
+# with the status for the last signal: 143 for TERM, 130 for INT.
 # tini signals only this process, so the build and render never see it.
 #
 # Usage (env: ARTICLE, HOST_UID_GID, PORT):

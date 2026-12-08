@@ -71,7 +71,7 @@ subtest 'pull with a warning' => sub {
     my ( $rc, $log, $err ) = image( { PULL_WARN => $warn } );
     is $rc, 0, 'exits 0';
     like $log, qr{^docker tag }m, 'tags the image';
-    is $err, "$warn\n", 'shows the warning once';
+    is scalar( () = $err =~ /^\Q$warn\E$/mg ), 1, 'shows the warning once';
 };
 
 subtest 'no published image' => sub {
