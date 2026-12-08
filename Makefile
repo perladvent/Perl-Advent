@@ -26,8 +26,17 @@ init: ## Fetch/update git submodules (run once in a fresh worktree)
 # Opt-in: install the precious lint pre-commit hook. Not needed to write or
 # submit an article — only useful if you run `precious` locally and want it to
 # check staged files before each commit. Requires `precious` on your PATH.
-hooks: ## Install the precious lint pre-commit hook (optional; needs precious)
-	./scripts/pre-commit --init
+# Points core.hooksPath at the tracked .githooks/ directory. The setting is
+# shared by every linked worktree, and each worktree runs its own checked-in
+# hooks. Removes the symlink older versions of this target left in the shared
+# hooks dir, which core.hooksPath would otherwise leave dangling.
+hooks: ## Use the tracked .githooks/ in every worktree (optional; lint needs precious)
+	git config core.hooksPath .githooks
+	@old="$$(git rev-parse --path-format=absolute --git-common-dir)/hooks/pre-commit"; \
+	case "$$(readlink "$$old" 2>/dev/null)" in \
+	  */scripts/pre-commit) rm -f "$$old" && echo "Removed old hook link $$old" ;; \
+	esac
+	@echo "Installed: core.hooksPath = .githooks"
 
 # --- Authoring --------------------------------------------------------------
 # Scaffold a new article stub under YEAR/incoming/. Prompts for anything you
