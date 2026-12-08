@@ -164,9 +164,10 @@ for my $case ( [ TERM => 143 ], [ INT => 130 ] ) {
     my ( $sig, $status ) = @$case;
     subtest "SIG$sig while serving" => sub {
         local $linger = 3;
+        unlink "$fake/bin/http_this.late";
         my ($rc) = preview(
             {   %base,
-                SERVE => "sleep 1; kill -$sig \$PPID; sleep 2;"
+                SERVE => "sleep 1; kill -$sig \$PPID; sleep 1;"
                     . ' echo late >> "$0.late"',
             }
         );
