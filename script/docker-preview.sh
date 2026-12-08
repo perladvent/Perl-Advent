@@ -86,11 +86,13 @@ watcher=$!
 http_this out --host 0.0.0.0 --port "$PORT" --autoindex &
 server=$!
 
-trap 'kill -TERM "$server" 2>/dev/null || true' TERM INT
+trap 'stopping=143; kill -TERM "$server" 2>/dev/null || true' TERM
+trap 'stopping=130; kill -TERM "$server" 2>/dev/null || true' INT
 # A signal that came while the jobs started only set $stopping.
 [[ -z "$stopping" ]] || kill -TERM "$server" 2>/dev/null || true
 wait "$server" || rc=$?
 wait "$server" 2>/dev/null || true
 kill -TERM "$watcher" 2>/dev/null || true
 wait "$watcher" || true
-exit "$rc"
+# Stopped by a signal: exit for it, not with the server's status.
+exit "${stopping:-$rc}"

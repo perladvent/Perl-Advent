@@ -5,6 +5,7 @@ use warnings;
 use Test::More;
 use FindBin;
 use File::Temp qw( tempdir );
+use POSIX ();
 use Path::Tiny qw( path );
 
 my $root = path( $FindBin::Bin, '..' )->realpath;
@@ -53,20 +54,23 @@ sub preview {
         setpgrp 0, 0;
         exec 'sh', '-c', 'err=$1; shift; exec bash "$@" >/dev/null 2>"$err"',
             '_', $err, $fake->child( 'script', 'docker-preview.sh' );
-        die "exec: $!";
+        warn "exec: $!\n";
+        POSIX::_exit(127);
     }
     my $rc = eval {
         local $SIG{ALRM} = sub { die "timed out\n" };
         alarm 20;
         waitpid $pid, 0;
         alarm 0;
-        $? >> 8;
+        # Killed by a signal reads as 128 + its number, as in a shell.
+        $? & 127 ? 128 + ( $? & 127 ) : $? >> 8;
     } // do {
         kill 'KILL', -$pid;
         waitpid $pid, 0;
         fail "preview: $@";
         -1;
     };
+    kill 'KILL', -$pid;    # Whatever the preview left behind, e.g. a stub's sleep
     $raw = $log->slurp;
     my $plain = join '', grep { !/^chown -h / } split /^/m, $raw;
     return ( $rc, $plain, $err->slurp );
@@ -150,28 +154,35 @@ subtest 'a failed re-render keeps watching' => sub {
     like $err, qr{Render failed}, 'says the re-render failed';
 };
 
-subtest 'SIGTERM' => sub {
-    my ($rc) = preview(
-        {   %base,
-            SERVE => 'sleep 1; kill -TERM $PPID; sleep 2; echo late >> "$0.late"',
-        }
-    );
-    is $rc, 143, 'exits as terminated';
-    sleep 3;
-    ok !-e "$fake/bin/http_this.late", 'stops the server';
-};
+for my $case ( [ TERM => 143 ], [ INT => 130 ] ) {
+    my ( $sig, $status ) = @$case;
+    subtest "SIG$sig while serving" => sub {
+        my ($rc) = preview(
+            {   %base,
+                SERVE => "sleep 1; kill -$sig \$PPID; sleep 2;"
+                    . ' echo late >> "$0.late"',
+            }
+        );
+        is $rc, $status, "exits $status";
+        ok !-e "$fake/bin/http_this.late", 'stops the server';
+    };
+}
 
-subtest 'SIGTERM during the first build' => sub {
-    my $build = $fake->child( 'script', 'build-site.sh' );
-    my $orig  = $build->slurp;
-    $build->spew(
-        qq{#!/bin/sh\nkill -TERM \$PPID; sleep 1; echo build-done >> "$log"\n});
-    my ( $rc, $log ) = preview( {%base} );
-    $build->spew($orig);
-    is $rc, 143, 'exits as terminated';
-    like $log, qr{^build-done\npreview-article\.sh a\.pod\nchown -R -- 1:2 out\n\z}m,
-        'finishes the build and render, hands out/ back, but does not serve';
-};
+for my $case ( [ TERM => 143 ], [ INT => 130 ] ) {
+    my ( $sig, $status ) = @$case;
+    subtest "SIG$sig during the first build" => sub {
+        my $build = $fake->child( 'script', 'build-site.sh' );
+        my $orig  = $build->slurp;
+        $build->spew( qq{#!/bin/sh\nkill -$sig \$PPID; sleep 1;}
+                . qq{ echo build-done >> "$log"\n} );
+        my ( $rc, $log ) = preview( {%base} );
+        $build->spew($orig);
+        is $rc, $status, "exits $status";
+        like $log,
+            qr{^build-done\npreview-article\.sh a\.pod\nchown -R -- 1:2 out\n\z}m,
+            'finishes the build and render, hands out/ back, but does not serve';
+    };
+}
 
 subtest 'SIGTERM during a re-render' => sub {
     my ( $rc, $log ) = preview(
