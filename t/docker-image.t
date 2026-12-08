@@ -10,7 +10,7 @@ use Path::Tiny qw( path );
 my $root = path( $FindBin::Bin, '..' )->realpath;
 
 # A fake repo with a fixed deps tag and a docker stub that logs its args.
-# PULL picks how `docker pull` fails: missing (no such tag) or offline.
+# With PULL set, `docker pull` prints it as its error and fails.
 my $fake = path( tempdir( CLEANUP => 1 ) );
 my $log  = $fake->child('log');
 $fake->child('script')->mkpath;
@@ -20,10 +20,7 @@ my %stub = (
     'bin/docker'                   => <<'SH',
 echo "docker $*" >> "$LOG"
 [ "$1" = pull ] || exit 0
-case "${PULL:-}" in
-    missing) echo 'Error response from daemon: manifest unknown' >&2; exit 1 ;;
-    offline) echo 'Error response from daemon: dial tcp: no route to host' >&2; exit 1 ;;
-esac
+[ -z "${PULL:-}" ] || { echo "$PULL" >&2; exit 1; }
 SH
 );
 for my $file ( keys %stub ) {
@@ -46,6 +43,18 @@ sub image {
 
 my $image = 'ghcr.io/perladvent/perl-advent';
 
+# Real daemon errors for a tag that doesn't exist, and for other failures.
+my @missing = (
+    qq{Error response from daemon: failed to resolve reference "$image:deps-abc": $image:deps-abc: not found},
+    "Error response from daemon: manifest unknown",
+);
+my @other = (
+    'Error response from daemon: Get "https://ghcr.io/v2/": dial tcp: lookup ghcr.io: no such host',
+    'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?',
+    'Error response from daemon: denied: requested access to the resource is denied',
+    'script/docker-image.sh: line 40: docker: command not found',
+);
+
 subtest 'pull' => sub {
     my ( $rc, $log ) = image( {} );
     is $rc, 0, 'exits 0';
@@ -56,31 +65,37 @@ LOG
 };
 
 subtest 'no published image' => sub {
-    my ( $rc, $log, $err ) = image( { PULL => 'missing' } );
-    is $rc, 0, 'exits 0';
-    like $log, qr{^docker compose build perl-advent$}m, 'builds instead';
-    like $err, qr{No published image $image:deps-abc}, 'says why';
+    for my $msg (@missing) {
+        my ( $rc, $log, $err ) = image( { PULL => $msg } );
+        is $rc, 0, "exits 0 on: $msg";
+        like $log, qr{^docker compose build perl-advent$}m, 'builds instead';
+        like $err, qr{No published image $image:deps-abc}, 'says why';
+    }
 };
 
 subtest '--pull-only with no published image' => sub {
-    my ( $rc, $log ) = image( { PULL => 'missing' }, '--pull-only' );
+    my ( $rc, $log ) = image( { PULL => $missing[0] }, '--pull-only' );
     is $rc, 1, 'exits 1';
     unlike $log, qr{build|tag}, 'neither builds nor tags';
 };
 
 subtest 'pull fails for another reason' => sub {
-    my ( $rc, $log, $err ) = image( { PULL => 'offline' } );
-    is $rc, 1, 'exits 1';
-    unlike $log, qr{build}, 'does not build';
-    like $err, qr{no route to host.*could not pull}s, 'shows the error';
+    for my $msg (@other) {
+        my ( $rc, $log, $err ) = image( { PULL => $msg } );
+        is $rc, 1, "exits 1 on: $msg";
+        unlike $log, qr{build}, 'does not build';
+        like $err, qr{\Q$msg\E.*could not pull}s, 'shows the error';
+    }
 };
 
 subtest 'PERL_ADVENT_IMAGE_TAG' => sub {
     my ( $rc, $log ) = image( { PERL_ADVENT_IMAGE_TAG => 'latest' } );
+    is $rc, 0, 'exits 0';
     like $log, qr{^docker pull --platform linux/amd64 $image:latest$}m,
         'picks the tag';
 
     ( $rc, $log ) = image( { PERL_ADVENT_IMAGE_TAG => 'latest' }, '--pull-only' );
+    is $rc, 0, 'exits 0';
     like $log, qr{^docker pull .*:deps-abc$}m, 'is ignored by --pull-only';
 
     ( $rc, $log ) = image( { PERL_ADVENT_IMAGE_TAG => 'x/../y' } );

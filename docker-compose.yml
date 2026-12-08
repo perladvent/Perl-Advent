@@ -50,8 +50,16 @@ services:
       - '${PREVIEW_HOST:-127.0.0.1}:${PORT:-8026}:${PORT:-8026}'
     volumes:
       - .:/app
-      # The preview never writes git metadata; keep the image away from hooks.
-      - ./.git:/app/.git:ro
+      # The preview never writes git metadata, so the image may not either.
+      # This only narrows what it can write: the image is still trusted with
+      # the working tree. The checkout must be a git clone (`make init` needs
+      # one too), so a missing .git fails the mount rather than being created.
+      - type: bind
+        source: ./.git
+        target: /app/.git
+        read_only: true
+        bind:
+          create_host_path: false
     environment:
       ARTICLE: ${ARTICLE:-}
       PORT: ${PORT:-8026}

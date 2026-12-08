@@ -11,8 +11,9 @@
 # Watch, which ignores bind-mounted paths. Polling also catches saves on Docker
 # VMs (Colima, Docker Desktop) that don't forward inotify events.
 #
-# On SIGTERM (Ctrl-C on `docker compose up`) it stops the server and lets an
-# in-flight render finish, so the render's cleanup removes what it staged.
+# On SIGTERM (Ctrl-C on `docker compose up`) it lets a running build or render
+# finish, so the render's cleanup removes what it staged, then stops.
+# tini signals only this process, so the build and render never see it.
 #
 # Usage (env: ARTICLE, HOST_UID_GID, PORT):
 #   script/docker-preview.sh
@@ -26,10 +27,12 @@ cd "$(dirname "$0")/.."
 give_back() {
     [[ -n "${HOST_UID_GID:-}" ]] || return 0
     chown -R -- "$HOST_UID_GID" out || echo "warning: could not chown out/" >&2
-    # Anything else a build or render left behind, e.g. 2026/articles/.
-    find . \( -path ./.git -o -path ./inc -o -path ./out \) -prune \
-        -o -user 0 -exec chown -h -- "$HOST_UID_GID" {} + \
-        || echo "warning: could not chown files written as root" >&2
+    # What a build or render leaves in 2026/, e.g. articles/. Hard-linked
+    # files are skipped: their other names may be outside the checkout.
+    [[ -d 2026 ]] || return 0
+    find 2026 -xdev -user 0 ! \( -type f -links +1 \) \
+        -exec chown -h -- "$HOST_UID_GID" {} + \
+        || echo "warning: could not chown files written as root in 2026/" >&2
 }
 
 # Changes when any file the render reads from does. Never fails, so a file
@@ -65,12 +68,16 @@ watch_article() {
 # Taken before the build, so a save during the first render still re-renders.
 first="$(snapshot)"
 
+stopping=""
+trap 'stopping=1' TERM INT
+
 rc=0
 # The preview only renders 2026, so skip the other years (slow under emulation).
 bash script/build-site.sh --single-year 2026 || rc=$?
 [[ $rc -ne 0 ]] || bash script/preview-article.sh "$ARTICLE" || rc=$?
 give_back
 [[ $rc -eq 0 ]] || exit "$rc"
+[[ -z "$stopping" ]] || exit 143
 
 watch_article "$first" &
 watcher=$!

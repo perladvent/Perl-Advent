@@ -38,11 +38,13 @@ image="ghcr.io/perladvent/perl-advent:$tag"
 # Keep the pull's progress on stdout; capture its error to tell a missing
 # image from a network or daemon failure.
 if { err="$(docker pull --platform linux/amd64 "$image" 2>&1 1>&3)"; } 3>&1; then
+    [[ -z "$err" ]] || echo "$err" >&2
     docker tag "$image" perl-advent:latest
     exit 0
 fi
 echo "$err" >&2
-if ! grep -qiE 'manifest unknown|not found' <<<"$err"; then
+# A missing tag reads "...: not found" (Docker 29) or "manifest unknown".
+if ! grep -qiE 'manifest unknown|: not found$' <<<"$err"; then
     echo "error: could not pull $image (offline? Docker not running?)" >&2
     exit 1
 fi
