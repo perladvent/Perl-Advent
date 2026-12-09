@@ -1,0 +1,540 @@
+Author: Chris Prather <chris@prather.org>
+Title: What's in the Box?
+Topic: Types in Perl
+
+=encoding utf8
+
+=for :html
+<blockquote>
+
+"When I<I> use a word," Humpty Dumpty said in rather a scornful
+tone, "it means just what I choose it to mean—neither more nor less."
+
+"The question is," said Alice, "whether you I<can> make words mean
+so many different things."
+
+"The question is," said Humpty Dumpty, "which is to be master—that's
+all."
+
+— Lewis Carroll, L<I<Through the Looking-Glass>|https://www.gutenberg.org/ebooks/12>
+
+=for :html
+</blockquote>
+
+=head2 Why Doesn't Perl Have Types?
+
+So one of the younger elves cornered me by the wrapping station last week with
+a question. She'd been reading about TypeScript and Rust over her lunch break,
+and she wanted to know why Perl doesn't have types.
+
+"It does," I said.
+
+"No, it doesn't. A scalar can be anything."
+
+Ask most Perl programmers and they'll tell you the same thing: Perl is
+untyped, or dynamically typed, or "weakly typed," which, as
+L<Chris Smith once pointed out|https://cdsmith.wordpress.com/2011/01/09/an-old-article-i-wrote/>,
+mostly means a type system that makes you uncomfortable. I've come to believe
+the opposite. Perl is full of types.
+
+Pour some cocoa, let me explain.
+
+=head2 Four Bytes Under the Tree
+
+Here's a present. It's thirty-two bits.
+
+=begin perl
+
+    my $gift = pack "B32", "01100111011010010110011001110100";
+
+=end perl
+
+What's in it? That depends entirely on how you unwrap it:
+
+=begin perl
+
+    printf "%s\n", unpack "H8", $gift;   # 67696674
+    printf "%u\n", unpack "N",  $gift;   # 1734960756
+    printf "%u\n", unpack "V",  $gift;   # 1952868711
+    printf "%g\n", unpack "f>", $gift;   # 1.1022e+24
+    printf "%s\n", unpack "a4", $gift;   # gift
+
+=end perl
+
+Same thirty-two bits. Some hex digits, two different integers, a float worth
+about 1.1 septillion (the most valuable present under the tree), and, last of
+all, a string. Surprise!
+
+The string looks like the right answer, but only because we expected a gift.
+To the computer, "gift" is no more correct than 1.1022e+24. And notice the two
+integers. Even once you've decided the bytes are an integer, you still have to
+agree on which end to read first. C<N> reads them big-endian, C<V>
+little-endian, and they disagree by about two hundred million.
+
+In 1948, in
+L<the paper that founded information theory|https://people.math.harvard.edu/~ctm/home/text/others/shannon/entropy/entropy.pdf>,
+Claude Shannon decided meaning wasn't an engineering problem:
+
+=for :html
+<blockquote>
+
+"Frequently the messages have meaning; that is they refer to or are
+correlated according to some system with certain physical or conceptual
+entities. These semantic aspects of communication are irrelevant to the
+engineering problem."
+
+=for :html
+</blockquote>
+
+Types are "some system" of meaning, an agreement about what physical or
+conceptual entities bits are correlated with.
+
+The agreement is easy to see in C<unpack>. You're Humpty Dumpty: the bytes mean
+exactly what you choose them to mean. Most of the time the choosing is done for
+you.
+
+=head2 The Types You Already Write
+
+Let's start with the types you've typed a million times: C<$>, C<@>, and C<%>.
+
+    $ perl -c -e 'my %nice; push %nice, "pony";'
+    Type of arg 1 to push must be array (not private hash) at -e line 1, near ""pony";"
+    -e had compilation errors.
+
+That's a type error. Perl caught it at compile time, before a single line ran,
+and it even used the word. A scalar, an array, and a hash are three types. The
+sigil says which one you mean, and perl checks.
+
+There's a twist, though. In Perl the sigil tells you what you get I<back>, not
+what the variable is: C<$presents[0]> wears a C<$> because it's pulling one
+scalar element out of C<@presents>. The sigil types the I<use>, not the
+container. Hold onto that. It's going to be a theme.
+
+=head2 Which Is To Be Master
+
+Try this:
+
+=begin perl
+
+    print "1" == "1.0" ? "same" : "different";   # same
+    print "1" eq "1.0" ? "same" : "different";   # different
+
+=end perl
+
+Same two values. Different answers.
+
+The operator C<==> says "read these as numbers," and as numbers they are
+equal. C<eq> says "read these as strings," and as strings they aren't.
+
+Perl has always worked like this. C<+> and C<.>, C<< < >> and C<lt>, C<==> and
+C<eq>: every pair is one question asked two ways. That's a more unusual choice
+than it looks.
+
+awk, which Perl learned a lot from, has separate syntax for arithmetic and for
+joining strings, but a single C<< < >>. Values read from input compare as
+numbers, and string literals in your program compare as strings. So
+C<< "10" < "9" >> is true in awk, but the same two values read from a file
+compare as 10 and 9. Tcl sniffs instead: if both sides I<look> like numbers
+right now, they compare as numbers. Haskell lets the type decide, and
+C<< "10" < 9 >> won't even compile.
+
+Perl split the comparisons, so B<the operator is master>. It decides what the
+value means, and the value goes along. Unlike in awk or Tcl, you can see the
+decision without running anything. The operator is right there in the source.
+
+So that's a second type system hiding in Perl. Sigils type how you reach a
+value. Operators type what the value means.
+
+=head2 Types Appear When You Need Them
+
+When C<==> reads a scalar as a number, what actually happens? L<Devel::Peek>,
+which has shipped with Perl for decades, will dump the guts of any scalar to
+STDERR. (The real output has more flags and lines than shown here. Ignore the
+rest for now.)
+
+=begin perl
+
+    use v5.44;
+    no warnings;
+    use Devel::Peek;
+
+    my $x = "42";
+    Dump($x);           # SV = PV    FLAGS = (POK)
+
+    $x == 42;
+    Dump($x);           # SV = PVIV  FLAGS = (IOK,POK)      IV = 42
+
+    $x + 0.5;
+    Dump($x);           # SV = PVNV  FLAGS = (IOK,NOK,POK)  IV = 42  NV = 42
+
+    $x .= "!";
+    Dump($x);           # SV = PVNV  FLAGS = (POK)
+
+=end perl
+
+Those flags read as a little story:
+
+=for :list
+* C<$x> starts as a string. C<POK> means "the string slot is valid." There is no number value anywhere.
+* Then C<==> asks for a number. Perl works one out. C<IOK> is set and there's an integer, C<IV = 42>, sitting next to the string. Perl even upgrades the scalar's own internal structure, from C<PV> to C<PVIV>, to make room.
+* Then C<+ 0.5> asks for a floating-point number. Perl works that out too, sets C<NOK>, and upgrades again to C<PVNV>. C<$x> now holds three versions of itself: a string "42", an integer 42, and a float 42.
+* Finally we change the string. The numeric values might be wrong now, so Perl ignores them. Back to C<POK> only. (The other slots are still cached. The flags say don't trust them.)
+
+The numeric types of C<$x> didn't exist until an operator needed them. Then
+they latched, so the next C<==> doesn't have to parse "42" again. When the
+string changed, the latches let go.
+
+In his second book,
+L<I<Lila>|https://en.wikipedia.org/wiki/Lila:_An_Inquiry_into_Morals>, Robert
+Pirsig (of I<Zen and the Art of Motorcycle Maintenance> fame) describes an idea
+that fits surprisingly well: something of quality happens in the moment, and a
+pattern latches onto it so it isn't lost. I'm fairly sure he didn't have SVs in
+mind. But a Perl scalar is a pretty good illustration of the idea: it can be
+whatever until it passes through an operator, and then it remembers what it was
+asked to be as well.
+
+=head2 Where It Came From
+
+Operators aren't the only place Perl determines type information. Some values
+carry it with them:
+
+=begin perl
+
+    print ref [];              # ARRAY
+    print ref \1;              # SCALAR
+    print ref qr/(Ho\s){3}/;   # Regexp
+
+=end perl
+
+A reference knows what it is, and C<ref> will tell you.
+
+In 1973, at the very first POPL conference, James H. Morris gave a short paper
+with a great title,
+L<I<Types are Not Sets>|https://dl.acm.org/doi/pdf/10.1145/512927.512938>.
+Morris asked what type checking is I<for> and got two answers. He called them
+authentication ("only values of that type can be submitted for processing") and
+secrecy ("only the procedures given can be applied to objects of that type").
+
+=for :html
+<blockquote>
+
+"the question should not turn on I<what> the value is, but rather I<where> it
+came from or I<who> created it."
+
+=for :html
+</blockquote>
+
+C<Regexp> is Morris's point in miniature. Nothing about the characters
+C<(Ho\s){3}> decides they're a regex. C<qr//> stamped them one.
+
+=head2 How It Can and Can't Be Used
+
+Here's one you've been using since your first week of Perl:
+
+=begin perl
+
+    use v5.44;
+    no warnings;
+
+    my %kids = ();
+
+    my @presents = qw(pony train kite);
+    $kids{Sally} = qw(pony train kite);   # kite
+    $kids{Timmy} = @presents;             # 3
+
+=end perl
+
+Same presents, same question, two different answers. A list and an array look
+so alike that people mix them up all the time, but they're different types, and
+asking for one thing shows it. Ask, and an array tells you how many it holds,
+and what looks like a list hands you its last element. Perl calls that I<scalar context>, and a
+sub can even ask which context it's in with C<wantarray>.
+
+Now flip it around: what about how a value I<can't> be used? Perl has a whole
+type system built on that, and we mostly know it as a security feature:
+
+=begin perl
+
+    #!/usr/bin/perl -T
+    # run it as: perl -T wish.pl pony
+    $ENV{PATH} = "/bin:/usr/bin";
+    delete @ENV{qw(IFS CDPATH ENV BASH_ENV)};
+
+    my $wish = shift;                     # came from outside: tainted
+    eval { system "echo $wish"; 1 }
+        or print "refused: $@";           # Insecure dependency in system...
+
+    my ($clean) = $wish =~ /\A(\w+)\z/;   # an elf inspected it
+    system "echo $clean";                 # fine
+
+=end perl
+
+L<Taint mode|https://perldoc.perl.org/perlsec> is a type system. "Tainted" is a
+type. Perl assigns it by Morris's "where it came from" (outside the program),
+and you never notice it until you try something it forbids. You can print a
+tainted wish, compare it, glue it to other strings. You can't hand it to the
+shell, or do a handful of other dangerous things with it. A type is defined as
+much by how a value I<can't> be used as by how it can.
+
+And look at how you get rid of it. The regex is a check, and the capture is a
+conversion: tainted string in, clean string out. That's a I<coercion>: we wrote
+down what a value I<means>, not just what kind of container it's in.
+
+=head2 Keeping Secrets
+
+Morris's other half, secrecy, needs a type with an inside that's none of your
+business. The C<class> feature provides an example:
+
+=begin perl
+
+    use v5.44;
+    use experimental 'class';
+
+    class Reindeer {
+        field $nose :param = 'black';
+        method nose { $nose }
+    }
+
+    my $r = Reindeer->new( nose => 'red' );
+    say $r->nose;    # red
+    say $r->{nose};  # dies: Not a HASH reference (a blessed hash would let you)
+
+=end perl
+
+The only way to the nose is through the methods the class gives you.
+
+A class is a declaration. C<class Reindeer> and C<field $nose> are written down
+before anything runs, and every C<< Reindeer->new >> comes out the door already
+knowing what it is. The taint regex lets you write a type check into your code.
+A class lets you declare what a value is right up front.
+
+=head2 A Promise Perl Didn't Keep
+
+Perl has had this syntax since the late nineties:
+
+=begin perl
+
+    my Int $count = "pony";
+
+=end perl
+
+Try it:
+
+    $ perl -c -e 'my Int $count = "pony";'
+    No such class Int at -e line 1, near "my Int"
+
+Perl lets you annotate a variable! It even checks to make sure it is a valid
+type (class). But that's as far as it goes, really. Make a package called
+C<Int>, and C<my Int $count = "pony"> compiles and runs without a word. With
+the old C<fields> pragma, the one thing it really checks is the spelling of hash
+keys:
+
+    $ perl -c -e 'package Dog; use fields qw(name);
+                  package main; my Dog $spot; $spot->{nmae} = "Rex";'
+    No such class field "nmae" in variable $spot of type Dog at -e line 2.
+
+"Variable $spot of type Dog." Perl knows the words. It just never kept the
+promise. You can't write down C<Int> and have Perl hold you to it. Even if
+writing the types down isn't useful, we can still work out what they are.
+
+=head2 Types From Behavior
+
+A type records two things: I<where> some information came from, and what
+you're allowed to I<do> with it. Perl spreads the first kind across C<ref>,
+C<qr//>, taint, and classes, and the second across its operators and context.
+
+Both are right there in the source code, so we can find the types without
+executing anything. Here's a toy that reads a few lines of Perl and asks each
+variable what it's used as:
+
+=begin perl
+
+    use v5.44;
+
+    # Which reading does each operator ask for?
+    my %wants = ( '+' => 'Num', '*' => 'Num', '==' => 'Num',
+                  '.' => 'Str', 'eq' => 'Str' );
+    my $ops = join '|', map { quotemeta } keys %wants;
+
+    my $code = do { local $/; <DATA> };
+
+    my %seen;
+    while ($code =~ /(\$\w+)\s*($ops)\s*(\$\w+)?/g) {
+        my ($left, $op, $right) = ($1, $2, $3);
+        $seen{$_}{ $wants{$op} }++ for grep { defined } $left, $right;
+    }
+
+    for my $var (sort keys %seen) {
+        my @types = sort keys $seen{$var}->%*;
+        say @types == 1 ? "my $types[0] $var;"
+                        : "my ??? $var;   # used as " . join " and ", @types;
+    }
+
+    __DATA__
+    my $presents = 11;
+    my $name = "Hermey";
+    my $count = $presents + 1;
+    my $label = $name . " the elf";
+    if ($count == 12) { say $label }
+    if ($name eq $nickname) { $count = $count * 2 }
+    say $count . " presents wrapped";
+
+=end perl
+
+Which prints:
+
+    my ??? $count;   # used as Num and Str
+    my Str $name;
+    my Str $nickname;
+    my Num $presents;
+
+We're reusing the annotations Perl abandoned in the last section, every one
+inferred from how the variable was I<used>. With a lot of hand-waving (please
+don't ship this code), this is the idea behind
+L<Hindley–Milner type inference|https://bernsteinbear.com/blog/type-inference/>,
+the algorithm at the heart of ML and Haskell. Every variable starts out as a
+blank, a type variable with no meaning at all, and each operation adds a
+constraint. The type is whatever survives.
+
+Look at C<$count>, the one the toy couldn't name. It's used as a number I<and> a
+string. Haskell would reject that program. It never turns a number into a
+string on its own, so C<$count> can be something you multiply or something you
+glue to " presents wrapped" but not both, unless you write the conversion
+yourself. Perl runs it happily, because C<.> just reads the number as a string.
+That's not Perl being sloppy. It's Perl answering Humpty Dumpty's question
+differently. The operator is master, so the same value can be read two ways.
+Since 5.36, reading C<$count> as a string caches the string privately (the
+C<pPOK> flag) without setting C<POK>, so to anyone who asks, a JSON encoder say,
+C<$count> is still a number. The operator borrowed a string reading. It didn't
+change what the value is.
+
+Notice what the toy throws away, too. It doesn't care that C<$presents> is 11
+or that C<$name> is "Hermey." It keeps only "a number" and "a string." The
+operators aren't specific to these values, but to an abstract set of values. A
+type is also a map, not the information itself, and a map is useful because of
+what it leaves out. Lewis Carroll got there first. In
+L<I<Sylvie and Bruno Concluded>|https://www.gutenberg.org/ebooks/48795>, Mein
+Herr's country makes a map "on the scale of I<a mile to the mile>!" It's never
+unfolded, because the farmers object that it would cover the whole country and
+shut out the sunlight, so they use the country as its own map. Jorge Luis
+Borges retold it as
+"L<On Exactitude in Science|https://en.wikipedia.org/wiki/On_Exactitude_in_Science>,"
+a map "whose size was that of the Empire," left to rot in the desert. A type system that gave
+every value its own type would be that map. It would tell you everything, and to
+read it you'd have to run the program.
+
+Take those annotations and paste them back into a program. Make empty packages
+called C<Num> and C<Str> so perl stops complaining about the names, and then do
+something naughty:
+
+=begin perl
+
+    use v5.44;
+    package Num {}
+    package Str {}
+
+    my Num $presents = "a pony";
+    say $presents + 1;   # Argument "a pony" isn't numeric in addition (+)
+                         # 1
+
+=end perl
+
+Perl compiles that without a word. When it runs, the C<+> notices that "a pony"
+isn't a number, grumbles, and carries on with 1. That warning came from the
+operator, the same place it always has. Perl, or more accurately perl (the
+interpreter), doesn't do anything to enforce these types.
+
+Working out the types is inference. Holding the program to them, refusing to
+compile or at least refusing to run, is enforcement, and that's the other half
+of a type system. We can infer Perl's types all day long, and perl will still
+let you add 1 to a pony. A type annotation nobody enforces is just a comment
+with ambitions.
+
+Ambitions could count for something. A type you can work out is useful even if
+nobody enforces it. A compiler that knows C<$presents> is probably only ever
+read as a number can optimize for that and do the occasional check to make sure
+nobody hands it a pony. An editor can show you the type when you hover over a
+variable. A linter can point at C<$count> and ask whether you really meant to
+use it both ways. None of that needs Perl to reject your program. It only needs
+somebody to look.
+
+=head2 The Spectrum
+
+Each stop we made put the meaning of some information in a different place.
+Line them up by who decides what a value means, and they make a path:
+
+=for :list
+* B<The operator decides.> Perl's operators (C<==> versus C<eq>) and context determine value types in the source. Shell and Tcl decide everything is a string, and the interpretation happens at run time.
+* B<The interpreter remembers.> C<IOK> latching onto a number, references knowing what they are, taint marking where it came from. Most dynamic languages keep their types like this.
+* B<You write a coercion.> The taint regex, C<unpack>, C<qr//>: a spot in your code where you state what a value means.
+* B<You write a declaration.> Sigils and C<class> with C<field>. Java, C, and TypeScript live here.
+* B<You annotate, even if nobody listens.> C<my Int $count>, the promise Perl started and hasn't kept.
+* B<A program works it out.> Our toy is a model of what ML and Haskell do for real. Nothing I<has> to be written down, and everything can still be checked.
+* B<The text is a proof.> Through the Curry–Howard correspondence a type becomes a proposition and a program becomes its proof. Nothing has to run at all to check it. Proof assistants like Lean and Rocq live here.
+
+Perl isn't at one point on this path. It has a foot at nearly every stop, which
+is why its type system is hard to see: it never committed to a single answer.
+
+Every stop is the same idea: when you operate on some information and expect
+its meaning to survive, you're assuming it I<had> a meaning to begin with. It
+got that meaning from somewhere: it was read from a file, typed as a literal,
+built by C<qr//>, handed to you by a class. Where it came from, and what you
+expect to do with it. That's a type. The only question is how many of those
+assumptions you write down.
+
+=head2 Why Perl Keeps a Runtime
+
+Henry Gordon Rice
+L<proved|https://doi.org/10.1090/S0002-9947-1953-0053041-6> in the early 1950s
+that no checker, for every program, can answer I<any> interesting question
+about what that program I<does> ahead of time: will it ever print "hello"? Does
+this sub always return a number? Often the only way to find out is to run it.
+Questions about what a program I<says> are easy: "does this file contain
+C<eval>?" is a grep. (In most languages, anyway. Perl can't be parsed
+without running its C<BEGIN> blocks, so even some of its I<says> questions
+land in the hard pile.) That's all a type system really is: a way of moving
+questions from the hard pile (what does this do) to the easy pile (what does
+this say), either by writing types down or by working them out. Sometimes
+meaning shows up only when the program runs. Perl has a whole drawer full:
+C<eval STRING>, C<AUTOLOAD>, assigning to globs. No type checker can see
+through them, so somewhere, something has to make a decision at run time.
+
+That's the trade every language makes. The further toward the text end you go,
+the more you can promise before the program starts, and the more the compiler
+can optimize: if something I<guarantees> C<$presents> is always an integer, you
+can keep it in a register and never parse a string at all. ML, Haskell, and
+Rust get their guarantees and their speed from living near that end, and give
+up some flexibility on the fly to get them. Perl the language has a lot of the
+text it needs. The perl interpreter pays for that flexibility everywhere, even
+though most programs need it in only a few corners.
+
+The good news is that you don't have to choose for the whole program. Code
+whose types are checked before it runs can live side by side with code that
+leaves them to the runtime. TypeScript does exactly that with JavaScript.
+That's called gradual typing. It's a way to make easy things easy, and keep
+hard things possible.
+
+=head2 So Does Perl Have Types?
+
+When I'd finished, the elf was quiet for a while. Then she slid a small gift box
+across the table.
+
+"Know what's in this?" she asked.
+
+"Depends," I said. "Where did it come from?"
+
+"Me."
+
+"And what am I supposed to do with it?"
+
+She grinned. "Open it."
+
+A type isn't something a language adds. It's where information came from and
+how you use it meaningfully. Every language decides who decides. Humpty Dumpty
+let the speaker decide. Haskell lets the type decide, whether annotated or
+inferred. Perl, mostly, lets the operator decide, but lets context, values,
+classes, and taint mode have their say too.
+
+Perl has had types all along. There's just more than one way to do it.
+
+=cut
