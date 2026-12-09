@@ -98,7 +98,7 @@ you.
 Let's start with the types you've typed a million times: C<$>, C<@>, and C<%>.
 
     $ perl -c -e 'my %nice; push %nice, "pony";'
-    Type of arg 1 to push must be array (not private hash) at -e line 1
+    Type of arg 1 to push must be array (not private hash) at -e line 1, near ""pony";"
     -e had compilation errors.
 
 That's a type error. Perl caught it at compile time, before a single line ran,
@@ -130,8 +130,8 @@ Perl has always worked like this. C<+> and C<.>, C<< < >> and C<lt>, C<==> and
 C<eq>: every pair is one question asked two ways. That's a more unusual choice
 than it looks.
 
-awk, which Perl learned a lot from, has separate operators for arithmetic and
-for joining strings, but a single C<< < >>. Values read from input compare as
+awk, which Perl learned a lot from, has separate syntax for arithmetic and for
+joining strings, but a single C<< < >>. Values read from input compare as
 numbers, and string literals in your program compare as strings. So
 C<< "10" < "9" >> is true in awk, but the same two values read from a file
 compare as 10 and 9. Tcl sniffs instead: if both sides I<look> like numbers
@@ -247,7 +247,7 @@ Here's one you've been using since your first week of Perl:
 Same presents, same question, two different answers. A list and an array look
 so alike that people mix them up all the time, but they're different types, and
 asking for one thing shows it. Ask, and an array tells you how many it holds,
-and a list hands you its last element. Perl calls that I<scalar context>, and a
+and what looks like a list hands you its last element. Perl calls that I<scalar context>, and a
 sub can even ask which context it's in with C<wantarray>.
 
 Now flip it around: what about how a value I<can't> be used? Perl has a whole
@@ -256,7 +256,9 @@ type system built on that, and we mostly know it as a security feature:
 =begin perl
 
     #!/usr/bin/perl -T
+    # run it as: perl -T wish.pl pony
     $ENV{PATH} = "/bin:/usr/bin";
+    delete @ENV{qw(IFS CDPATH ENV BASH_ENV)};
 
     my $wish = shift;                     # came from outside: tainted
     eval { system "echo $wish"; 1 }
@@ -329,7 +331,7 @@ keys:
 
     $ perl -c -e 'package Dog; use fields qw(name);
                   package main; my Dog $spot; $spot->{nmae} = "Rex";'
-    No such class field "nmae" in variable $spot of type Dog at -e line 1.
+    No such class field "nmae" in variable $spot of type Dog at -e line 2.
 
 "Variable $spot of type Dog." Perl knows the words. It just never kept the
 promise. You can't write down C<Int> and have Perl hold you to it. Even if
@@ -400,17 +402,24 @@ string on its own, so C<$count> can be something you multiply or something you
 glue to " presents wrapped" but not both, unless you write the conversion
 yourself. Perl runs it happily, because C<.> just reads the number as a string.
 That's not Perl being sloppy; it's Perl answering Humpty Dumpty's question
-differently. The operator is master, so the same value can be read two ways,
-and the C<IOK> and C<POK> flags both latch.
+differently. The operator is master, so the same value can be read two ways.
+Since 5.36, reading C<$count> as a string caches the string privately (the
+C<pPOK> flag) without setting C<POK>, so to anyone who asks, a JSON encoder say,
+C<$count> is still a number. The operator borrowed a string reading; it didn't
+change what the value is.
 
 Notice what the toy throws away, too. It doesn't care that C<$presents> is 11
 or that C<$name> is "Hermey." It keeps only "a number" and "a string." The
 operators aren't specific to these values, but to an abstract set of values. A
 type is also a map, not the information itself, and a map is useful because of
-what it leaves out. Jorge Luis Borges has a one-paragraph story,
+what it leaves out. Lewis Carroll got there first. In
+L<I<Sylvie and Bruno Concluded>|https://www.gutenberg.org/ebooks/48795>, Mein
+Herr's country makes a map "on the scale of I<a mile to the mile>!" It's never
+unfolded, because the farmers object that it would cover the whole country and
+shut out the sunlight, so they use the country as its own map. Jorge Luis
+Borges retold it as
 "L<On Exactitude in Science|https://en.wikipedia.org/wiki/On_Exactitude_in_Science>,"
-about an empire whose cartographers made a map at the scale of a mile to the
-mile. It covered the whole country and was useless. A type system that gave
+a map "whose size was that of the Empire," left to rot in the desert. A type system that gave
 every value its own type would be that map. It would tell you everything, and to
 read it you'd have to run the program.
 
@@ -495,8 +504,8 @@ can optimize: if something I<guarantees> C<$presents> is always an integer, you
 can keep it in a register and never parse a string at all. ML, Haskell, and
 Rust get their guarantees and their speed from living near that end, and give
 up some flexibility on the fly to get them. Perl the language has a lot of the
-text it needs. The perl interpreter has always maintained flexibility despite
-only needing it in potentially a few corners of a program.
+text it needs. The perl interpreter pays for that flexibility everywhere, even
+though most programs need it in only a few corners.
 
 The good news is that you don't have to choose for the whole program. Code
 whose types are checked before it runs can live side by side with code that
