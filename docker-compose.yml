@@ -1,10 +1,14 @@
 ---
+# perldocker/perl-tester ships amd64 only; Apple Silicon (Colima) emulates it.
+x-platform: &platform linux/amd64
+
 services:
   perl-advent:
     build:
       context: .
       dockerfile: Dockerfile
     image: perl-advent:latest
+    platform: *platform
     volumes:
       - .:/app
       - build-output:/app/out  # Use named volume so rm -rf won't affect host
@@ -17,6 +21,7 @@ services:
 
   perl-advent-server:
     image: perl-advent:latest
+    platform: *platform
     ports:
       - '7007:7007'
     volumes:
@@ -29,19 +34,34 @@ services:
     depends_on:
       - perl-advent
 
-  # Single-article preview: `make preview-docker ARTICLE=...`. Saving the
-  # article, or an image beside it, syncs it in and re-renders (Compose Watch,
-  # Compose >= 2.32). PREVIEW_HOST (e.g. a tailnet IP) binds beyond loopback.
+  # Single-article preview: `make preview-docker ARTICLE=...`. The checkout is
+  # mounted, so the image supplies only the toolchain: a pulled image renders
+  # your working copy, the render lands in your out/, and saving the article
+  # or an image beside it (or in static/) re-renders (script/docker-preview.sh polls for it).
+  # PREVIEW_HOST (e.g. a tailnet IP) binds beyond loopback.
   preview:
     profiles: [preview]
     build:
       context: .
       dockerfile: Dockerfile
     image: perl-advent:latest
+    platform: *platform
     ports:
       - '${PREVIEW_HOST:-127.0.0.1}:${PORT:-8026}:${PORT:-8026}'
     volumes:
-      - ./out:/app/out  # Bind mount so the preview lands on the host
+      - .:/app
+      # The preview never writes git metadata, so the image may not either.
+      # This only narrows what it can write: the image is still trusted with
+      # the working tree, including .githooks/pre-commit, which `make hooks`
+      # makes the pre-commit hook. The checkout must have a .git (a
+      # directory, or a file in a linked worktree; `make init` needs one too),
+      # so a missing one fails the mount rather than being created.
+      - type: bind
+        source: ./.git
+        target: /app/.git
+        read_only: true
+        bind:
+          create_host_path: false
     environment:
       ARTICLE: ${ARTICLE:-}
       PORT: ${PORT:-8026}
@@ -49,22 +69,10 @@ services:
       PREVIEW_HOST: ${PREVIEW_HOST:-}
       # Root-owned output would break a later host `make site`, so hand it back.
       HOST_UID_GID: ${HOST_UID_GID:-}
-    command: bash script/docker-preview.sh --serve
+    command: bash script/docker-preview.sh
     init: true
-    develop:
-      watch:
-        # Watch the article's directory so image changes re-render too.
-        # Compose validates every service, and rejects a blank path even unused.
-        - action: sync+exec
-          path: ${ARTICLE_DIR:-ARTICLE_DIR-not-set}
-          target: /app/${ARTICLE_DIR:-}
-          # A bare ARTICLE=foo.pod makes this the repo root; never react to the
-          # render's own output (./out is bind-mounted) or to git internals.
-          ignore:
-            - out/
-            - .git/
-          exec:
-            command: bash script/docker-preview.sh
+    # Room for an in-flight render (slow under emulation) to finish on Ctrl-C.
+    stop_grace_period: 1m
 
 volumes:
   build-output:  # Named volume persists between runs

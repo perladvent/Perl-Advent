@@ -2,35 +2,13 @@
 # Pre-commit hook: enforce `precious lint` on staged files and
 # block direct commits to the default branch.
 #
-# Install (run once per clone):
-#   scripts/pre-commit --init
+# Install once per clone with `make hooks`, which sets core.hooksPath to
+# .githooks. That setting lives in the shared git config, so every linked
+# worktree uses it, and the relative path means each worktree runs its own
+# checked-in copy of this file. Uninstall with:
+#   git config --unset core.hooksPath
 
 set -eu
-
-if [ "${1:-}" = "--init" ]; then
-    repo_root=$(git rev-parse --show-toplevel)
-    # Resolve the hooks dir via git so it works in plain repos, linked
-    # worktrees (where `.git` is a file pointing into the common git dir),
-    # and setups that override `core.hooksPath`. Run with `-C "$repo_root"`
-    # so the output is anchored under the worktree root regardless of
-    # which subdirectory the contributor invoked `--init` from.
-    hooks_dir=$(git -C "$repo_root" rev-parse --git-path hooks)
-    case "$hooks_dir" in
-        /*) ;;
-        *) hooks_dir="$repo_root/$hooks_dir" ;;
-    esac
-    hook_path="$hooks_dir/pre-commit"
-    target="$repo_root/scripts/pre-commit"
-    if [ -e "$hook_path" ] && [ ! -L "$hook_path" ]; then
-        echo "ERROR: $hook_path exists and is not a symlink." >&2
-        echo "Move or remove it, then re-run scripts/pre-commit --init." >&2
-        exit 1
-    fi
-    chmod +x "$target"
-    ln -sf "$target" "$hook_path"
-    echo "Installed pre-commit hook: $hook_path -> $target"
-    exit 0
-fi
 
 # Anchor to the working-tree root before doing anything else. Git exports
 # GIT_DIR into the hook environment, so `--show-toplevel` resolves the right
@@ -56,7 +34,7 @@ fi
 if ! command -v precious >/dev/null 2>&1; then
     echo "warning: precious not found on PATH; skipping lint." >&2
     echo "Install precious (https://github.com/houseabsolute/precious) to enable it," >&2
-    echo "or remove the hook with: rm \"\$(git rev-parse --git-path hooks)/pre-commit\"" >&2
+    echo "or remove the hook with: git config --unset core.hooksPath" >&2
     exit 0
 fi
 

@@ -26,8 +26,17 @@ init: ## Fetch/update git submodules (run once in a fresh worktree)
 # Opt-in: install the precious lint pre-commit hook. Not needed to write or
 # submit an article — only useful if you run `precious` locally and want it to
 # check staged files before each commit. Requires `precious` on your PATH.
-hooks: ## Install the precious lint pre-commit hook (optional; needs precious)
-	./scripts/pre-commit --init
+# Points core.hooksPath at the tracked .githooks/ directory. The setting is
+# shared by every linked worktree, and each worktree runs its own checked-in
+# hooks. Removes the symlink older versions of this target left in the shared
+# hooks dir, which core.hooksPath would otherwise leave dangling.
+hooks: ## Use the tracked .githooks/ in every worktree (optional; lint needs precious)
+	git config core.hooksPath .githooks
+	@old="$$(git rev-parse --path-format=absolute --git-common-dir)/hooks/pre-commit"; \
+	case "$$(readlink "$$old" 2>/dev/null)" in \
+	  */scripts/pre-commit) rm -f "$$old" && echo "Removed old hook link $$old" ;; \
+	esac
+	@echo "Installed: core.hooksPath = .githooks"
 
 # --- Authoring --------------------------------------------------------------
 # Scaffold a new article stub under YEAR/incoming/. Prompts for anything you
@@ -138,13 +147,16 @@ preview-build: check-article ## Render one .pod as door 1 without serving (ARTIC
 	PORT=$(PORT) ./script/preview-article.sh $(ARTICLE)
 
 # Same as `make preview`, but in Docker (no local Perl needed), and saving the
-# article (or an image beside it) re-renders it (Compose Watch, Compose >= 2.32).
+# article (or an image beside it) re-renders it.
+# The image comes from GHCR when one matches the build inputs, else it is built
+# (script/docker-image.sh).
 # Ctrl-C to stop.
-preview-docker: check-article ## Like `make preview`, but in Docker; re-renders on save (ARTICLE= required)
+preview-docker: init check-article ## Like `make preview`, but in Docker; re-renders on save (ARTICLE= required)
 	@mkdir -p out
-	@echo "Building, then serving on http://$(or $(PREVIEW_HOST),127.0.0.1):$(PORT)/2026/2026-12-01.html"
-	ARTICLE='$(ARTICLE)' ARTICLE_DIR='$(patsubst %/,%,$(dir $(ARTICLE)))' PREVIEW_HOST='$(PREVIEW_HOST)' \
-	  PORT=$(PORT) HOST_UID_GID=$$(id -u):$$(id -g) docker compose --profile preview up --build --watch preview
+	script/docker-image.sh
+	@echo "Building the site, then serving on http://$(or $(PREVIEW_HOST),127.0.0.1):$(PORT)/2026/2026-12-01.html"
+	ARTICLE='$(ARTICLE)' PREVIEW_HOST='$(PREVIEW_HOST)' \
+	  PORT=$(PORT) HOST_UID_GID=$$(id -u):$$(id -g) docker compose --profile preview up preview
 
 # preview-docker on this host's Tailscale IP: re-renders on save, reachable
 # across your tailnet. Requires Tailscale installed and `up`. Docker publishes
