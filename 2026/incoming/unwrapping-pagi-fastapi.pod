@@ -39,7 +39,7 @@ With B<Server-Sent Events (SSE)>, the server keeps pushing updates to the client
 
 =end perl
 
-Next, an endpoint that streams some pretend metrics every second:
+Next, an endpoint that streams some pretend metrics every second. The server handles multiple clients concurrently, running an independent handler instance with its own state (such as per-client settings and counters) for each connection:
 
 =begin perl
 
@@ -76,11 +76,11 @@ B<Line 2:> C<< return $c->sse(...) >> turns the response into a Server-Sent Even
 
 =item *
 
-B<Line 3:> C<< await $sse->keepalive(15) >> asks for a keepalive signal every 15 seconds, which helps stop an idle connection being closed by a proxy or the client.
+B<Line 3:> C<< await $sse->keepalive(15) >> requests a keepalive signal every 15 seconds to help keep idle connections from being closed by a proxy or client. Because C<keepalive> returns a future in an C<async> flow, C<await> pauses this handler until that step completes (and surfaces any error); without C<await>, you wouldn't wait for the future to resolve or catch its result here.
 
 =item *
 
-B<Line 4:> C<my $count = 0> initialises a counter for this connection. Each client that connects gets its own.
+B<Line 4:> C<my $count = 0> initialises the update counter for this connection.
 
 =item *
 
@@ -132,7 +132,7 @@ When the same is fetched using browser, we get the header automatically by brows
 
 =head2 WebSocket
 
-B<WebSocket> lets both sides talk at any time, which makes a chat server a natural toy.
+Unlike standard HTTP request-response cycles where a client sends a request, gets a response, and the exchange is done, B<WebSocket> establishes a persistent, two-way connection that stays open. Both the client and the server can send messages whenever they need to over that single connection, which makes a chat server a natural toy.
 
 Every connected client is kept in memory, and each message is broadcast to all of them:
 
