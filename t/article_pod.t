@@ -43,14 +43,30 @@ unless( @ARGV ) {
 	}
 
 foreach my $path ( @ARGV ) {
-	my( $header, $pod ) = split_text( read_text($path) )->@*;
+	my $text = read_text($path);
+	my( $header, $pod ) = split_text( $text )->@*;
 
 	subtest $path => sub {
 		subtest "header for $path" => sub { check_header( $header ) };
 		subtest "pod for $path"	   => sub { check_pod( $pod ) };
 		subtest "pod strict for $path" => sub { check_pod_strict( $pod ) };
+		subtest "iframe allow for $path" => sub { check_iframe_allow( $text ) };
 		};
 	}
+
+subtest 'iframe allow= lint' => sub {
+	my @cases = (
+		[ '<iframe src="x" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share">' => 1 ],
+		[ '<iframe allow="autoplay">'                                            => 1 ],
+		[ '<iframe allow=camera>'                                                => 1 ],
+		[ '<iframe data-allow="fullscreen" allow="camera">'                      => 1 ],
+		[ q{<iframe title="a>b" allow="camera">}                                 => 1 ],
+		[ '<iframe allow="encrypted-media; picture-in-picture" allowfullscreen>' => 0 ],
+		[ q{<iframe allow="fullscreen 'self'">}                                  => 0 ],
+		[ '<iframe src="x">'                                                     => 0 ],
+		);
+	is( !!bad_iframes( $_->[0] ), !!$_->[1], $_->[0] ) for @cases;
+	};
 
 done_testing();
 
@@ -118,6 +134,22 @@ sub check_pod_strict ( $pod ) {
 	}
 
 	return $ok;
+	}
+
+# Embeds need only playback features; an allowlist also catches what YouTube's stock snippet adds next
+sub check_iframe_allow ( $text ) {
+	my @bad = bad_iframes( $text );
+	ok( !@bad, "iframe allow= lists only playback features" );
+	diag( "$_\nUse allow=\"encrypted-media; picture-in-picture\" plus allowfullscreen" ) for @bad;
+	}
+
+sub bad_iframes ( $text ) {
+	state %playback = map { $_ => 1 } qw( encrypted-media picture-in-picture fullscreen );
+	# Quote-aware tags and every whitespace-led allow=, so data-allow= or a quoted > can't hide one
+	grep {
+		my @allow = /\sallow\s*=\s*(?|"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
+		grep { !$playback{ lc( ( split ' ' )[0] ) } } grep { /\S/ } map { split /;/ } @allow;
+		} $text =~ /(<iframe\b(?:[^>"']|"[^"]*"|'[^']*')*>)/gi;
 	}
 
 sub read_text ( $path ) {
