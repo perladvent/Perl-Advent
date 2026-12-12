@@ -150,6 +150,52 @@ subtest '2026 page template links to the archives' => sub {
     ok $dom->at('#tagline a[href="/archives.html"]'), 'tagline links to /archives.html';
 };
 
+subtest 'robots.txt and sitemap' => sub {
+    my $build = slurp( 'script', 'build-site.sh' );
+    like $build, qr{^cp robots\.txt out/$}m,    'build-site.sh copies robots.txt into out/';
+    like $build, qr{^script/sitemap\.pl out\n\z}m, 'build-site.sh writes the sitemap last';
+    my $robots = slurp('robots.txt');
+    like $robots, qr{^Sitemap: https://perladvent\.org/sitemap\.xml$}m,
+        'robots.txt points crawlers at the sitemap';
+    unlike $robots, qr{^Disallow:[ \t]*\S}m, 'robots.txt disallows no path';
+
+    my $script = $root->child( 'script', 'sitemap.pl' );
+    my $out    = Path::Tiny->tempdir;
+    $out->child(@$_)->touchpath->spew_utf8('<html></html>')
+        for ['index.html'], [qw( 2026 index.html )], [qw( 2026 2026-12-01.html )];
+    $out->child(qw( 2000 01 index.html ))->touchpath
+        ->spew_utf8('<meta http-equiv="refresh" content="0;url=../1/">');
+    $out->child('in-season.html')->spew_utf8('<meta http-equiv="refresh" content="0; URL=2026" />');
+    $out->child('404.html')->spew_utf8('<meta name="robots" content="noindex">');
+    $out->child(qw( 2026 2026-12-02.html ))->spew_utf8('<meta name="robots" content="nofollow">');
+    $out->child(qw( 2026 2026-12-03.html ))
+        ->spew_utf8('<meta name="robots" content="all"><meta name="description" content="noindex tips">');
+    $out->child(qw( 2026 q&a.html ))->spew_utf8('<html></html>');
+    # Raw UTF-8 bytes for \x{e9}, as a built page name would be on disk.
+    $out->child( 2026, "caf\xc3\xa9 #1 +50%?.html" )->spew_utf8('<html></html>');
+    $out->child('hidden.html')->spew_utf8('<meta content="noindex, nofollow" name="robots">');
+    $out->child('atom.xml')->spew_utf8('<feed/>');
+
+    is system( $script, "$out" ), 0, 'runs on a build';
+    my $xml = Mojo::DOM->new->xml(1)->parse( $out->child('sitemap.xml')->slurp_utf8 );
+    is $xml->at('urlset')->attr('xmlns'), 'http://www.sitemaps.org/schemas/sitemap/0.9',
+        'root element is a sitemaps.org 0.9 urlset';
+    is_deeply [ $xml->find('url')->map( sub { $_->children->map('tag')->join(',') . '' } )->each ],
+        [ ('loc') x $xml->find('url')->size ], 'each url has exactly one loc';
+    is_deeply [ $xml->find('url > loc')->map('text')->each ],
+        [ qw( https://perladvent.org/ https://perladvent.org/2026/
+              https://perladvent.org/2026/2026-12-01.html
+              https://perladvent.org/2026/2026-12-02.html
+              https://perladvent.org/2026/2026-12-03.html
+              https://perladvent.org/2026/caf%C3%A9%20%231%20+50%25%3F.html
+              https://perladvent.org/2026/q&a.html ) ],
+        'lists indexable pages only, sorted, percent-encoded, without index.html';
+    like $out->child('sitemap.xml')->slurp_utf8, qr{>https://perladvent\.org/2026/q&amp;a\.html<},
+        'escapes XML special characters in a loc';
+
+    isnt system("$script >/dev/null 2>&1"), 0, 'refuses a missing argument';
+};
+
 subtest 'coming-soon feed' => sub {
     like slurp( 'script', 'build-site.sh' ),
         qr{^\s*\.\./script/coming-soon-feed\.sh "\$year" "\$target"$}m,
