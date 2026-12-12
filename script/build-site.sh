@@ -16,6 +16,13 @@ set -eu -o pipefail
 # shellcheck source=script/use-forks.sh
 source "$(dirname "${BASH_SOURCE[0]}")/use-forks.sh"
 
+# Prefer repo-local patches during site builds.
+export PERL5LIB="$(pwd)/lib${PERL5LIB:+:$PERL5LIB}"
+patch_module="-MPerl::Advent::RSSModePatch"
+if [[ " ${PERL5OPT:-} " != *" ${patch_module} "* ]]; then
+    export PERL5OPT="${patch_module}${PERL5OPT:+ ${PERL5OPT}}"
+fi
+
 while [[ $# -gt 0 ]]; do
     key="$1"
     case $key in
