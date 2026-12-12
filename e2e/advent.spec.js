@@ -234,6 +234,15 @@ test.describe("line-number gutter", () => {
     expect(sizes[1]).toBe(sizes[0]);
   });
 
+  // Mobile text autosizing inflates the wide <code> but not its narrow gutter,
+  // so numbers drift off their lines. Desktop Chromium never autosizes, so
+  // guard the opt-out itself.
+  test("page opts out of mobile text autosizing", async ({ page }) => {
+    await page.goto("2026-12-03.html");
+    const adjust = await page.evaluate(() => getComputedStyle(document.documentElement).textSizeAdjust);
+    expect(adjust).toBe("100%");
+  });
+
   test("gutter stays pinned while a long line scrolls", async ({ page }) => {
     await page.setViewportSize({ width: 400, height: 800 });
     await page.goto("2026-12-03.html");
