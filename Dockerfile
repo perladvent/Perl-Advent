@@ -50,3 +50,9 @@ RUN rm -rf /app/.git /app/inc/*/.git
 # Copy the rest of the application
 # This layer will invalidate on any source change, but dependencies above are cached
 COPY . .
+
+# The base image has no locale set (POSIX), so vim reads the UTF-8 code blocks
+# that Text::VimColor hands it as Latin-1, and non-ASCII text in `#!vim`
+# blocks comes out as mojibake (e.g. ✓ renders as â~\~S). Set last so the
+# dependency layers above stay cached.
+ENV LANG=C.UTF-8
