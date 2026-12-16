@@ -154,6 +154,7 @@ preview-build: check-article ## Render one .pod as door 1 without serving (ARTIC
 preview-docker: init check-article ## Like `make preview`, but in Docker; re-renders on save (ARTICLE= required)
 	@mkdir -p out
 	script/docker-image.sh
+# A recipe line, not a prerequisite: runs only after check-article and the image fetch succeed, even under -j.
 	$(MAKE) --no-print-directory preview-docker-down
 	@echo "Building the site, then serving on http://$(or $(PREVIEW_HOST),127.0.0.1):$(PORT)/2026/2026-12-01.html"
 	ARTICLE='$(ARTICLE)' PREVIEW_HOST='$(PREVIEW_HOST)' \
