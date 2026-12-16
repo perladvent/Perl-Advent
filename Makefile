@@ -154,14 +154,14 @@ preview-build: check-article ## Render one .pod as door 1 without serving (ARTIC
 preview-docker: init check-article ## Like `make preview`, but in Docker; re-renders on save (ARTICLE= required)
 	@mkdir -p out
 	script/docker-image.sh
-# A recipe line, not a prerequisite: runs only after check-article and the image fetch succeed, even under -j.
+# Recipe line, not a prerequisite: runs after the image fetch, even under -j.
 	$(MAKE) --no-print-directory preview-docker-down
 	@echo "Building the site, then serving on http://$(or $(PREVIEW_HOST),127.0.0.1):$(PORT)/2026/2026-12-01.html"
 	ARTICLE='$(ARTICLE)' PREVIEW_HOST='$(PREVIEW_HOST)' \
 	  PORT=$(PORT) HOST_UID_GID=$$(id -u):$$(id -g) docker compose --profile preview up preview
 
 # A stale stack can leave a new preview container off its network, unreachable.
-preview-docker-down: ## Remove the Docker preview container and its network
+preview-docker-down: ## Stop and remove this checkout's Docker containers and network
 	docker compose --profile preview down --remove-orphans
 
 # preview-docker on this host's Tailscale IP: re-renders on save, reachable

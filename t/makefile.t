@@ -24,8 +24,11 @@ for my $i ( reverse 0 .. $#lines ) {
 }
 ok( defined $at{$_}, "preview-docker runs the $_ step" ) for qw( image down up );
 
-# Teardown after the image fetch, so a failed fetch leaves a running stack alone.
-cmp_ok( $at{image} // -1, '<', $at{down} // -1, 'image fetch before teardown' );
-cmp_ok( $at{down}  // -1, '<', $at{up}   // -1, 'teardown before up' );
+# Teardown follows the image fetch; make stops at a failing recipe line, so a failed fetch never reaches it.
+SKIP: {
+    skip 'a step is missing', 2 if grep { !defined $at{$_} } qw( image down up );
+    cmp_ok( $at{image}, '<', $at{down}, 'image fetch before teardown' );
+    cmp_ok( $at{down},  '<', $at{up},   'teardown before up' );
+}
 
 done_testing;
