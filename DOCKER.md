@@ -139,6 +139,12 @@ checkout, so it renders your working copy, saved but uncommitted changes
 included. Docker must be able to share the checkout's path: Colima, for
 example, shares only your home directory by default.
 
+Each `make preview-docker` first runs `make preview-docker-down`, which stops
+and removes this Compose project's containers and its network, so a stale
+stack can't leave the new preview unreachable. The project is named after the
+checkout directory, so this also stops a preview running from another checkout
+with the same directory name. Volumes are kept.
+
 To reach the preview from other devices on your tailnet, run
 `make preview-docker-tailnet ARTICLE=...` instead. It binds to this host's
 Tailscale IP. To bind some other address, pass `PREVIEW_HOST=<ip>` to
@@ -179,6 +185,9 @@ docker compose run --rm perl-advent perl t/article_pod.t 2025/incoming/your-arti
 ### Clean Up
 
 ```bash
+# Remove the preview container and its network
+make preview-docker-down
+
 # Remove the build output volume
 docker compose down -v
 
