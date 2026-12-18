@@ -11,6 +11,7 @@ use RenderArticles qw( render_articles );
 my $out = render_articles(
     qq{<figure class="lead">\n    <img src="lead.jpg" alt="lead">\n    <figcaption>Credit <a href="https://example.com/">source</a></figcaption>\n  </figure>},
     '<img src="lead.jpg" alt="lead"> <figure><img src="later.jpg" alt="later"><figcaption>Later</figcaption></figure>',
+    '<figure><img src="lead.jpg" alt="lead"><figcaption>A</figcaption><p>note</p></figure> <figure><img src="later.jpg" alt="later"><figcaption>B</figcaption></figure>',
 );
 
 sub dom {
@@ -19,7 +20,7 @@ sub dom {
 
 my $captioned = dom(1);
 is $captioned->at('.feature-image img')->attr('src'), 'lead.jpg', 'figure-wrapped first image is the banner';
-is $captioned->at('.feature-image img')->next->tag, 'figcaption', 'its caption sits under the banner';
+ok $captioned->at('.feature-image img + figcaption'), 'its caption sits under the banner';
 is $captioned->at('.feature-image figcaption')->all_text, 'Credit source', 'with the caption text';
 is $captioned->at('.feature-image figcaption a')->attr('href'), 'https://example.com/', 'caption markup is kept';
 is $captioned->find('.pod figure, .pod figcaption')->size, 0, 'and leaves the body';
@@ -28,5 +29,10 @@ my $later = dom(2);
 is $later->at('.feature-image img')->attr('src'), 'lead.jpg', 'plain first image is the banner';
 ok !$later->at('.feature-image figcaption'), 'a later figure does not lend it a caption';
 is $later->at('.pod figure figcaption')->all_text, 'Later', 'the later figure stays in the body';
+
+my $runaway = dom(3);
+ok !$runaway->at('.feature-image figcaption'), 'a caption that does not end its figure stays put';
+is $runaway->find('.pod figcaption')->map('all_text')->join(','), 'A,B', 'without swallowing the next figure';
+ok $runaway->at('.pod img[src="later.jpg"]'), 'whose image stays in the body';
 
 done_testing;
