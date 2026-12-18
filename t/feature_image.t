@@ -31,6 +31,7 @@ ok !$later->at('.feature-image figcaption'), 'a later figure does not lend it a 
 is $later->at('.pod figure figcaption')->all_text, 'Later', 'the later figure stays in the body';
 
 my $runaway = dom(3);
+is $runaway->at('.feature-image img')->attr('src'), 'lead.jpg', 'the lead image is still the banner';
 ok !$runaway->at('.feature-image figcaption'), 'a caption that does not end its figure stays put';
 is $runaway->find('.pod figcaption')->map('all_text')->join(','), 'A,B', 'without swallowing the next figure';
 ok $runaway->at('.pod img[src="later.jpg"]'), 'whose image stays in the body';
