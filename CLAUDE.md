@@ -29,6 +29,36 @@ HTML pages generated → Static files copied → out/ directory → GitHub Pages
 - **inc/** - Git submodules for forked dependencies
 - **out/** - Generated static HTML (not committed)
 
+## Prefer Docker for Running Things
+
+Agents should run tests and builds in Docker, not with the host Perl. The
+host is often missing modules the build needs (e.g.
+`Pod::Elemental::Transformer::VimHTML`), and the image has the full toolchain.
+From the repo root:
+
+```bash
+make init                    # inc/ submodules, which the container mounts
+script/docker-image.sh       # pull (or build) perl-advent:latest
+
+# Tests
+docker compose run --rm perl-advent prove -lr t/
+docker compose run --rm perl-advent perl t/article_pod.t 2026/incoming/your-article.pod
+
+# Build one year as of a date, then inspect the output in the same container
+# (out/ is a named volume, not your host out/)
+docker compose run --rm perl-advent bash -c \
+  "bash script/build-site.sh --single-year 2026 --today 2026-12-24 && grep -o '<h3[^>]*>[^<]*' out/2026/2026-12-24.html"
+
+# Preview one article (writes to host out/, re-renders on save)
+make preview-docker ARTICLE=2026/incoming/your-article.pod
+
+# Remove the build-output volume when done
+docker compose down -v
+```
+
+Use the host commands below only when Docker isn't available. See `DOCKER.md`
+for details.
+
 ## Common Development Commands
 
 ### Initializing Submodules
