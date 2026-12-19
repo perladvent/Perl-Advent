@@ -31,35 +31,33 @@ HTML pages generated → Static files copied → out/ directory → GitHub Pages
 
 ## Prefer Docker for Running Things
 
-Agents should run tests and builds in Docker, not with the host Perl. The
-host is often missing modules the build needs (e.g.
-`Pod::Elemental::Transformer::VimHTML`), and the image has the full toolchain.
-From the repo root:
+Run tests and builds in Docker, not with the host Perl. The host often lacks
+modules the build needs (e.g. `Pod::Elemental::Transformer::VimHTML`); the
+image has the full toolchain. From the repo root:
 
 ```bash
 make init                    # inc/ submodules, which the container mounts
 script/docker-image.sh       # pull (or build) perl-advent:latest
 
-# Tests
 docker compose run --rm perl-advent prove -lr t/
 docker compose run --rm perl-advent perl t/article_pod.t 2026/incoming/your-article.pod
 
-# Build one year as of a date, then inspect the output in the same container
-# (out/ is a named volume, not your host out/)
+# out/ is a named volume, not your host out/: inspect it in the same container
 docker compose run --rm perl-advent bash -c \
-  "bash script/build-site.sh --single-year 2026 --today 2026-12-24 && grep -o '<h3[^>]*>[^<]*' out/2026/2026-12-24.html"
-
-# Preview one article (writes to host out/, re-renders on save)
-make preview-docker ARTICLE=2026/incoming/your-article.pod
-
-# Remove the build-output volume when done
-docker compose down -v
+  "bash script/build-site.sh --single-year 2026 --today 2026-12-23 && ls out/2026"
 ```
 
-Use the host commands below only when Docker isn't available. See `DOCKER.md`
-for details.
+`make preview-docker ARTICLE=...` serves in the foreground until stopped, so
+run it in the background and stop it with `make preview-docker-down`. Unlike
+the build above, it writes to the host `out/`.
+
+Fall back to the host commands below only when `docker info` fails. See
+`DOCKER.md` for more, including mount troubleshooting.
 
 ## Common Development Commands
+
+These are the host forms. Prefer the Docker forms above when Docker is
+available.
 
 ### Initializing Submodules
 ```bash
