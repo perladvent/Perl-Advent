@@ -1,0 +1,294 @@
+Author: Nicolas Mendoza <mendoza@pvv.ntnu.no>
+Title: One Step Ahead of the Smokers
+Topic: GitHub Actions
+
+=encoding utf8
+
+=head2 Holy smokes
+
+One evening in late November, Bramble uploaded a new release of the
+workshop's toy inventory module to CPAN. The tests passed. Bramble went to
+bed happy, in the way only an elf who has just shipped something can be.
+
+The next morning the reports were in.
+
+FAIL on Windows. FAIL on perl 5.12. FAIL on Solaris, from a machine nobody
+at the North Pole knew still existed.
+
+The CPAN Testers smokers had been busy. They are the only chimneys Santa
+never visits, and they spent the night unpacking Bramble's tarball on every
+perl and every operating system they could find. They were doing exactly what
+they should. It would just have been nicer to hear about it before the
+upload, and not from a smoker in a basement somewhere.
+
+"Every year," said Fernwick, the sysadmin elf, reading the reports over his
+cocoa. "Every single year."
+
+=head2 A smoker of our own
+
+Bramble spent the rest of the day fixing the FAILs one at a time, uploading, and
+waiting for the smokers to report back. By the third release, Bramble
+started to wonder whether there was a way to run the smokers I<before> the
+upload.
+
+A search for "cpan testers github actions" turned up
+L<perl-matrix|https://github.com/nicomen/perl-matrix>, a reusable GitHub
+Actions workflow that tests a distribution the way the smokers do. It builds
+the release tarball once, with whatever the repository uses (Dist::Zilla,
+Minilla, Module::Build, ExtUtils::MakeMaker), and then every job installs
+the dependencies and tests that same tarball, on:
+
+=for :list
+* Linux with perls from 5.10 to 5.44
+* Windows with Strawberry Perl
+* FreeBSD and Solaris with their own perls
+* Cygwin
+
+Every job tests the tarball, so it sees exactly what the smokers will see.
+
+=head2 Setting it up
+
+Bramble had braced for an afternoon of YAML. It took one small file,
+F<.github/workflows/test.yml>:
+
+    #!vim yaml
+    name: Test
+
+    on:
+      push:
+        branches: [ main ]
+      pull_request:
+        branches: [ main ]
+
+    jobs:
+      environments:
+        uses: nicomen/perl-matrix/.github/workflows/perl-matrix.yml@v1
+
+Bramble added it to every one of the workshop's distributions, pushed them
+all, and went to make a cocoa. By the time the cocoa was gone, the runs were
+red in more places than the workshop's Christmas lights.
+
+=head2 Untangling the lights
+
+Fernwick pulled up a chair. "Start from the top," he said.
+
+Even Linux was red, which made no sense: the tests passed on Bramble's
+laptop. "Did you test the tarball, or your checkout?" asked Fernwick. A
+tarball only holds the files listed in F<MANIFEST>, and one test needed the
+JSON view of a small test app,
+F<t/catalyst/MyApp/lib/MyApp/View/JSON.pm>. It was right there in git. It
+had never been in F<MANIFEST>.
+
+Perl 5.10 was next. The workshop's chimney scheduler didn't even compile
+there, because of this line:
+
+=begin perl
+
+    return (0, "Cannot run $cmd[0]: " . ($@ =~ s/ at .*//sr)) unless $pid;
+
+=end perl
+
+C<s///r> arrived in perl 5.14. Fernwick, who remembers when 5.10 was new and
+exciting, showed Bramble the old two-step:
+
+=begin perl
+
+    unless ($pid) { (my $err = $@) =~ s/ at .*//s; return (0, "Cannot run $cmd[0]: $err") }
+
+=end perl
+
+Perl 5.12 failed differently. The tests use C<subtest>, which needs
+Test::More 0.96, and perl 5.12 and older ship an older one. One line in
+C<TEST_REQUIRES> fixed that.
+
+Then came Windows, where almost everything was red. Fernwick went to make
+more cocoa.
+
+The tests built command lines like C<'$^X' -I'$LIB'> and ran them with
+backticks. On Windows those go through C<cmd.exe>, which treats C<'> as an
+ordinary character. Bramble started writing a quoting function for each
+platform, until Fernwick asked why there was a shell involved at all.
+L<IPC::Run3> takes the command as a list and runs it without a shell. On
+Windows, where a program gets its arguments as one string, it quotes them
+the way the program will split them again:
+
+=begin perl
+
+    use IPC::Run3;
+
+    run3 [$^X, "-I$LIB", $script, @args], undef, \my $out;
+
+=end perl
+
+Another test set C<PERL5LIB> by joining two directories with C<:>. On
+Windows every path already has a colon in it, right after the drive letter,
+so perl saw nonsense. L<Config> knows the right separator:
+
+=begin perl
+
+    local $ENV{PERL5LIB} = join $Config{path_sep}, "$td/lib", "$td/ext";
+
+=end perl
+
+And Windows has no C<HOME>, so everything that built paths from
+C<$ENV{HOME}> warned about an undefined value. Windows has C<USERPROFILE>
+instead:
+
+=begin perl
+
+    BEGIN { $ENV{HOME} //= $ENV{USERPROFILE} // '' }
+
+=end perl
+
+Last were FreeBSD, Solaris and Cygwin.
+
+On FreeBSD, every test that ran a freshly built script failed. The scripts
+started with C<#!/usr/bin/perl>, and on FreeBSD perl lives in
+F</usr/local/bin/perl>. Running them with C<$^X>, the perl that is running
+the tests, works everywhere:
+
+=begin perl
+
+    run3 [$^X, "$td/packed"], undef, \my $out;
+
+=end perl
+
+On Cygwin, a test asked L<Cwd>'s C<abs_path> for a directory it was about
+to create. Linux returns the path anyway; Cygwin returns undef. Creating the
+directory first works on both.
+
+And on all three, a test that expected "permission denied" from a
+C<chmod 0000> file could read it just fine, because the tests run as root
+there, or as an administrator on Cygwin. The test now checks whether the
+file is really unreadable first. Fernwick, who has been root on everything
+since 1994, had not seen the problem either.
+
+A few days and a few fixes later, every job was green.
+
+perl-matrix tests on all platforms by default. The week after, the Solaris
+job started timing out. Fernwick spent an afternoon on it before finding
+out that the package mirror it downloads from was down for maintenance,
+which Fernwick, of all elves, could hardly complain about. Inputs turn a
+platform off until it's back, and C<extra-modules> installs modules that
+some tests only use when they're there:
+
+    #!vim yaml
+    jobs:
+      environments:
+        uses: nicomen/perl-matrix/.github/workflows/perl-matrix.yml@v1
+        with:
+          extra-modules: Moo
+          solaris: false   # until the mirror is back
+
+=head2 Things it does so you don't have to
+
+Fernwick read the workflow file, looking for something to complain about.
+Instead he found the things he usually does by hand when a smoker
+misbehaves, already done:
+
+=for :list
+* Old perls get a newer L<ExtUtils::MakeMaker> before installing
+dependencies. The one they ship writes no MYMETA files, and without those,
+dependencies are quietly skipped.
+* Solaris gets GNU tar first in C<PATH>. The system tar can't unpack many
+CPAN tarballs.
+* Cygwin gets cpanm and a compiler for XS modules.
+* C<AUTOMATED_TESTING=1> is set everywhere, as on a smoker, so a test that
+waits for input fails instead of hanging until next Christmas.
+* When the Cygwin job fails to install dependencies, the cpanm build logs
+show up in the job output.
+
+"Hm," said Fernwick, which from Fernwick is a standing ovation.
+
+=head2 Releasing only when it passes
+
+The last part of the plan was to stop releasing by hand. After all, a
+late-evening upload was how this all started. perl-matrix has a second
+workflow that uploads to PAUSE. Bramble made it depend on the test jobs and
+handed it their tarball, so it only runs when every one of them passed, and
+it uploads the exact tarball they tested:
+
+    #!vim yaml
+    name: Test
+
+    on:
+      push:
+        branches: [ main ]
+        tags: [ 'v*' ]
+      pull_request:
+        branches: [ main ]
+
+    jobs:
+      environments:
+        uses: nicomen/perl-matrix/.github/workflows/perl-matrix.yml@v1
+
+      release:
+        needs: environments
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: nicomen/perl-matrix/.github/workflows/cpan-release.yml@v1
+        with:
+          artifact: ${{ needs.environments.outputs.artifact }}
+        secrets: inherit
+
+The PAUSE login went into the repository secrets. Fernwick was watching, so
+Bramble used C<read -s>, which keeps the password off the screen and out of
+the shell history:
+
+    $ read -p "PAUSE username: " PAUSE_USERNAME
+    $ read -s -p "PAUSE password: " PAUSE_PASSWORD; echo
+    $ gh secret set PAUSE_USERNAME --body "$PAUSE_USERNAME"
+    $ gh secret set PAUSE_PASSWORD --body "$PAUSE_PASSWORD"
+
+From then on, a release was a tag:
+
+    $ git tag v1.23 && git push origin v1.23
+
+The tag has to match the distribution's version, or nothing is uploaded.
+Fernwick added a rule of his own: no tags after the sleigh has left.
+
+=head2 Checking the list twice
+
+Santa checks his list twice, and so does the workshop now. perl-matrix has
+one more workflow, C<cpan-audit.yml>, which checks the dependencies against
+the
+L<CPAN Security Advisory database|https://github.com/briandfoy/cpan-security-advisory>
+with L<CPAN::Audit>. Each advisory shows up as a code scanning alert, and
+when raising a minimum version avoids it, the workflow opens a pull request
+that does it. It is a naughty list for dependencies.
+
+New advisories come out long after the last push, so Bramble set it to run
+every morning, before the first elf is awake. It took one more small file,
+F<.github/workflows/cpan-audit.yml>:
+
+    #!vim yaml
+    name: CPAN audit
+
+    on:
+      push:
+        branches: [ main ]
+      schedule:
+        - cron: '17 5 * * *'
+      workflow_dispatch:
+
+    jobs:
+      audit:
+        uses: nicomen/perl-matrix/.github/workflows/cpan-audit.yml@v1
+        permissions:
+          contents: write
+          pull-requests: write
+          security-events: write
+
+The permissions let it open the pull request and post the alerts. Code
+scanning alerts need a public repository, or GitHub Advanced Security on a
+private one.
+
+=head2 Next Christmas
+
+CPAN Testers will still find things. There are more platforms out there
+than any CI can cover, and that is why the smokers matter. But now the obvious
+FAILs show up on a pull request, while there is still time to fix them.
+
+This year, Bramble plans to sleep in on Christmas morning. Fernwick says
+that would be the real present.
+
+=cut
