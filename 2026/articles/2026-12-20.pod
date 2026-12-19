@@ -1,6 +1,6 @@
 Author: Nicolas Mendoza <mendoza@pvv.ntnu.no>
 Title: One Step Ahead of the Smokers
-Topic: GitHub Actions
+Topic: Smoke Testing
 
 =encoding utf8
 
@@ -34,8 +34,8 @@ upload.
 A search for "cpan testers github actions" turned up
 L<perl-matrix|https://github.com/nicomen/perl-matrix>, a reusable GitHub
 Actions workflow that tests a distribution the way the smokers do. It builds
-the release tarball once, with whatever the repository uses (Dist::Zilla,
-Minilla, Module::Build, ExtUtils::MakeMaker), and then every job installs
+the release tarball once, with whatever the repository uses (L<Dist::Zilla>,
+L<Minilla>, L<Module::Build>, L<ExtUtils::MakeMaker>), and then every job installs
 the dependencies and tests that same tarball, on:
 
 =for :list
@@ -84,7 +84,7 @@ there, because of this line:
 
 =begin perl
 
-    return (0, "Cannot run $cmd[0]: " . ($@ =~ s/ at .*//sr)) unless $pid;
+    return ( 0, "Cannot run $cmd[0]: " . ( $@ =~ s/ at .*//sr ) ) unless $pid;
 
 =end perl
 
@@ -93,12 +93,15 @@ exciting, showed Bramble the old two-step:
 
 =begin perl
 
-    unless ($pid) { (my $err = $@) =~ s/ at .*//s; return (0, "Cannot run $cmd[0]: $err") }
+    unless ($pid) {
+        ( my $err = $@ ) =~ s/ at .*//s;
+        return ( 0, "Cannot run $cmd[0]: $err" );
+    }
 
 =end perl
 
 Perl 5.12 failed differently. The tests use C<subtest>, which needs
-Test::More 0.96, and perl 5.12 and older ship an older one. One line in
+L<Test::More> 0.96, and perl 5.12 and older ship an older one. One line in
 C<TEST_REQUIRES> fixed that.
 
 Then came Windows, where almost everything was red. Fernwick went to make
@@ -116,7 +119,7 @@ the way the program will split them again:
 
     use IPC::Run3;
 
-    run3 [$^X, "-I$LIB", $script, @args], undef, \my $out;
+    run3 [ $^X, "-I$LIB", $script, @args ], undef, \my $out;
 
 =end perl
 
@@ -149,7 +152,7 @@ the tests, works everywhere:
 
 =begin perl
 
-    run3 [$^X, "$td/packed"], undef, \my $out;
+    run3 [ $^X, "$td/packed" ], undef, \my $out;
 
 =end perl
 
@@ -168,7 +171,7 @@ A few days and a few fixes later, every job was green.
 perl-matrix tests on all platforms by default. The week after, the Solaris
 job started timing out. Fernwick spent an afternoon on it before finding
 out that the package mirror it downloads from was down for maintenance,
-which Fernwick, of all elves, could hardly complain about. Inputs turn a
+which Fernwick, of all elves, could hardly complain about. perl-matrix's inputs turn a
 platform off until it's back, and C<extra-modules> installs modules that
 some tests only use when they're there:
 
@@ -231,16 +234,17 @@ it uploads the exact tarball they tested:
         secrets: inherit
 
 The PAUSE login went into the repository secrets. Fernwick was watching, so
-Bramble used C<read -s>, which keeps the password off the screen and out of
-the shell history:
+Bramble left off C<--body> and let C<gh> ask for each value. It hides what
+you type, which keeps the password off the screen and out of the shell
+history:
 
-    $ read -p "PAUSE username: " PAUSE_USERNAME
-    $ read -s -p "PAUSE password: " PAUSE_PASSWORD; echo
-    $ gh secret set PAUSE_USERNAME --body "$PAUSE_USERNAME"
-    $ gh secret set PAUSE_PASSWORD --body "$PAUSE_PASSWORD"
+    #!vim bash
+    $ gh secret set PAUSE_USERNAME
+    $ gh secret set PAUSE_PASSWORD
 
 From then on, a release was a tag:
 
+    #!vim bash
     $ git tag v1.23 && git push origin v1.23
 
 The tag has to match the distribution's version, or nothing is uploaded.
