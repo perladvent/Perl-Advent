@@ -5,10 +5,8 @@ Topic: Audio::Nama
 =encoding utf8
 
 
-I<E<lt>Nama waveform displayE<gt>>
-
 "Soup sounds good!" said Santa, with a hearty interest in food,
-meals, and warmth in whatever form.
+meals and warmth in whatever form.
 
 He'd showed up in our remote shed with its snow-covered corrugated
 roof; power and network cables hanging from the ceiling; the
@@ -119,12 +117,12 @@ and mixing are available through a terminal
 interface, but I hear you've got a GUI as well. How's that
 going?"
 
-=head1 Where We Started: C<Tk>, ReadLine, C<AnyEvent>
+=head1 Where We Started: Tk, ReadLine, C<AnyEvent>
 
-"It was working a while back: a L<Tk> GUI for basic functions,
+"It was working a while back: a Tk GUI for basic functions,
 while the user could see diagnostics and access the full command set in
 the terminal. The GUI was optional because some console
-users didn't want to install C<Tk>; they didn't even have X. So
+users didn't want to install Tk; they didn't even have X. So
 we had two separate modes: graphical plus text and text
 only.
 
@@ -140,12 +138,12 @@ many commercial products as well."
 "Well there are several readline libraries, Gnu ReadLine is
 the most featureful and is widely used in the free software
 world. From perl it's accessible via L<Term::ReadLine::Gnu>.
-And it has features to share event processing with C<Tk>."
+And it has features to share event processing with Tk."
 
 Santa's ears perked up. He'd become an avid
 student.
 
-"So how did you integrate C<Tk> with ReadLine?"
+"So how did you integrate Tk with ReadLine?"
 
 I began to explain. Event loops provide a way for a program
 to handle keystrokes, mouse actions, timers, file-descriptor
@@ -165,88 +163,10 @@ graphical mode.
 
 After initialization C<$ui-E<gt>loop()> runs run the appropriate
 event loop. In text mode it was L<Event>, in graphical mode,
-C<Tk>'s MainLoop.
+Tk's MainLoop.
 
-ReadLine already knows about C<Tk> so the code was
+ReadLine already knows about Tk so the code was
 simple, a very low bar to entry.
-
-=begin perl
-
-    sub initialize_terminal {
-        $text->{term} = Term::ReadLine("Ecasound/Nama")->new;
-        $text->{term}->callback_handler_install( \&process_line);
-    }
-
-    package Audio::Nama::Graphical;
-
-    sub loop {
-        $text->{term}->tkRunning(1); # <- magic happens here
-        while (1) {
-            my ($user_input) = $text->{term}->readline($prompt) ;
-            process_line( $user_input );
-        }
-    }
-
-    package Audio::Nama::Text;
-
-    sub loop {
-        $Event::DIED = sub {...};
-        Event::loop();
-    }
-
-=end perl
-
-We initially used L<AnyEvent>, whose API lets the same code run
-two backends for our two event loops: L<AnyEvent::Impl::Tk> for
-C<Tk>'s Mainloop  and L<AnyEvent::Impl::Event> for the C<Event>
-library used in terminal mode. We then had the same C<AnyEvent>
-calls for timers and IO watchers in both modes.
-
-For example, a periodic timer to check if the ecasound engine was active
-or had completed its rendering or recording run:
-
-
-=begin perl
-
-    $project->{events}->{poll_engine} = AE::timer(0, 1, \&::engine_monitor);
-
-=end perl
-
-And an input watcher to collect keystrokes and trigger
-actions.
-
-
-=begin perl
-
-    $project->{events}->{stdin} = AE::io(*STDIN, 0,
-        sub {
-                &{$text->{term_attribs}->{callback_read_char}}()
-            });
-
-=end perl
-
-Santa knitted his bushy brows. "Couldn't that be simplified?"
-
-=begin perl
-
-    $project->{events}->{stdin} = AE::io(*STDIN, 0, text->{term_attribs}->{callback_read_char} )
-
-=end perl
-
-"Please forgive the cargo-culted code of a desperate,
-ignorant elf!"
-
-He gave me a knowing look.
-
-"I've been there," he said. We were clearly bonding.
-
-Ctrl-C handling:
-
-=begin perl
-
-    $project->{events}->{sigint} = AE::signal('INT', \&cleanup_exit);
-
-=end perl
 
 =head1 In with the New: C<Tickit>, C<IO::Async>, C<Tk::Tickit::Bridge> 
 
@@ -272,17 +192,20 @@ timeline.
 "And we've done that. It's a programmers environment -- tab
 completion of commands and filenames, command history, a
 scrollback buffer, with help available by typing C<h
-keyword>.  You can also enter and evaluate perl code. The
+I<keyword>>.  You can also enter and evaluate perl code. The
 setup is similar to what we had with Gnu ReadLine but
-snappier, more capable, and easier to maintain.
+snappier and more capable.
 
-"We did have to work hard to emulate the way prompts and
-commands scroll with terminal output, just like in
-a terminal session."
+"We did have to work hard to emulate the familiar way
+prompts and commands scroll in a terminal session.  The text
+entry widget needs to move and the scroller window expands
+down to the bottom of the screen."
 
 "How does event processing work with L<Tickit>?"
 
-"It is much simpler. Let's start with the user-facing part.
+"It is much simpler due to representing the events as
+objects you can query. An excellent design thanks to perl
+luminary Paul Evans. Let's start with the user-facing part.
 In the config file we map keys to callbacks. For example our
 keyboard mode for adjusting effect parameters:
 
@@ -309,7 +232,7 @@ keyboard mode for adjusting effect parameters:
 =end code
 
 "For each keystroke, or line of text entered, or mouse
-action, or timer or IO trigger, C<Tickit> can fire the
+action, or timer or IO trigger, Tickit can fire the
 registered callback. The callback receives an object
 representing the event. The following events represent user inputs:
 
@@ -329,27 +252,19 @@ preceding Escape or Meta key) and Ctrl as 'C-'. Shift
 states can be stacked for example, 'M-S-a'. You can
 also inspect a bitmask showing the shift states.
 
-"Systematic and comprehensive!" exclaimed Santa. It made me
-feel as though he was with me through months navigating the
-twisting winding passages of ReadLine, that ultimately led
-to a dead end. (The perl interface library
-C<Term::ReadLine::Gnu> has limitations that aren't obvious from
-the documentation.)
-
-"So how to you combine the C<Tk> event loop with C<Tickit>'s event
+"Systematic and comprehensive!" exclaimed Santa. "So how do
+you combine the Tk event loop with Tickit's event
 loop?"
 
-Santa was obviously clued in.
-
-"There is more than one way to do it. The pattern is called
+"There is more than one way to do it, but the pattern is called
 I<chaining> event loops, where one event loop drives or pumps
-another. Terminal mode uses C<Tickit> with L<IO::Async::Loop>.
-That's simple. With C<Tk>, we run C<Tk>'s event loop, vaccuuming
-up keypresses and mouse actions in all windows using C<Tk>'s bind_all tag.
-Every 10ms a timer triggers a single run of C<Tickit>'s event
+another. Terminal mode uses Tickit with L<IO::Async::Loop>.
+That's simple. With Tk, we run its event loop, vaccuuming
+up keypresses and mouse actions in all windows using the bind all tag.
+Every 10ms a timer triggers a single run of Tickit's event
 loop to handle any needed processing.  If the mouse pointer
 is over the terminal window, we translate keypresses to
-L<Tickit::Event> objects and supply them to C<Tickit>'s event
+L<Tickit::Event> objects and supply them to Tickit's event
 loop. Users can enter commands in the terminal
 as though the GUI were not there.
 
@@ -403,8 +318,8 @@ is as large as this. It's working correctly for now, and can be optimized
 later. Whenever you need it, the command line is
 available. 
 
-So I told Santa, "Thank you for putting C<Tickit>,
-L<IO::Async> and friends in
+So I told Santa, "Thank you for putting Tickit,
+IO::Async and friends in
 I<my> stocking early enough to have version 2 of Nama
 available to stuff in stockings of expectant
 users this Christmas. I was surprised that so much could fit!"
