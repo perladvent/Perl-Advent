@@ -28,7 +28,7 @@ plumbing of it all."
 What with all the changes at the North Pole workshops, Santa
 had developed an interest in computer science along with a
 passion for some older games.  He had recently renamed the
-complex "North Pole Information and Manufacturing," to give
+complex 'North Pole Information and Manufacturing' to give
 more prominence to the always important information side of
 their operations.
 
@@ -38,7 +38,7 @@ yet functional as our cozy shed.
 
 He lit up his pipe, took a thoughtful puff or two,
 then gestured with the stem to a sign on the wall
-"Pay Only For What You Use."
+I<Pay Only For What You Use.>
 
 "You must have grown up in the Depression," Santa
 considered, lighting his pipe. "You save on everything,
@@ -47,17 +47,17 @@ audio workstation', the one with events."
 
 For what it does, Nama is very economical in code.
 
-=over 4
+=head3 Features
 
-=item * Multitrack recording, editing, effects processing, mixing and mastering
+=for :list
+* Multitrack recording, editing, effects processing, mixing and mastering
+* No inherent limits
+* Arbitrary audio network topology
+* Mature audio processing library
+* Integrated MIDI application
+* Works with JACK and ALSA
 
-=item * No inherent limits
-
-=item * Arbitrary audio network topology
-
-=item * Works with JACK and ALSA
-
-=back
+=head3 Codebase comparison
 
 =begin html
 
@@ -85,18 +85,18 @@ interfaces."
 "That's still a lot," said Santa, "when you drill down
 to the details."
 
-"Not only is it small," I continued, "being written in perl it can
-easily incorporate other software, such as
-the Midish MIDI sequencer shell (fully integrated)
-Gene Bogg's RtMidi distributions (experimental.)"
+"Not only is it small," I continued, "being written in perl
+it can easily incorporate other software, such as the Midish
+MIDI sequencer shell, which is fully integrated, and Gene Bogg's RtMidi
+distributions, still experimental."
 
 "Why write another audio application when there are already
 so many," Santa asked, genuinely curious.
 
-"There weren't many choices when I started back in 390 BC.
-Ardour was hard to compile, Audacity couldn't perform
+"There weren't so many choices when I started way back when.
+Ardour was hard to compile, and Audacity couldn't perform
 realtime effects processing. Ecasound could. It has all the
-primitives, just needing a front end."
+primitives, just needing a front end.
 
 "And while there are plenty of full-featured Linux audio
 applications today, few are accessible to console users
@@ -122,7 +122,7 @@ going?"
 =head1 Where We Started: Tk, ReadLine, AnyEvent
 
 "It was working a while back: a Tk GUI for basic functions,
-while the user could see diagnostics and use the full commands set in
+while the user could see diagnostics and access the full command set in
 the terminal. The GUI was optional because some console
 users didn't want to install Tk; they didn't even have X. So
 we had two separate modes: graphical plus text and text
@@ -140,7 +140,7 @@ many commercial products as well."
 "Well there are several readline libraries, Gnu ReadLine is
 the most featureful and is widely used in the free software
 world. From perl it's accessible via Term::ReadLine::Gnu.
-And it has features to share event processing with Tk.
+And it has features to share event processing with Tk."
 
 Santa's ears perked up. He'd become an avid
 student.
@@ -154,21 +154,23 @@ running. Each incoming action (event) triggers a callback, a
 piece of code or I<handler> then performs the necessary
 processing.
 
-In Nama we create a $ui object in one of the two classes
+In Nama we create a $ui object in one of two classes,
 Audio::Nama::Text or Audio::Nama::Graphical (when started
 with the -g flag.)  The two classes have identically named
 methods. In practice, the code in text mode always runs, and
-it has no-op method stubs the points where in graphical
-mode, we service the GUI windows. For example
+the Text class has no-op method stubs for operations where
+we service GUI windows. For example
 C<$ui-E<gt>remove_track_gui($n)> performs an action only in
 graphical mode.
 
-After initialization $ui-E<gt>loop() runs run the appropriate
+After initialization C<$ui-E<gt>loop()> runs run the appropriate
 event loop. In text mode it was Event, in graphical mode,
 Tk's MainLoop.
 
 ReadLine already knows about Tk so the code was
 simple, a very low bar to entry.
+
+=begin perl
 
     sub initialize_terminal {
         $text->{term} = Term::ReadLine("Ecasound/Nama")->new;
@@ -187,12 +189,12 @@ simple, a very low bar to entry.
 
     package Audio::Nama::Text;
 
-Text mode event loop looks like this:
-
     sub loop {
         $Event::DIED = sub {...};
         Event::loop();
     }
+
+=end perl
 
 We initially used AnyEvent, whose API lets the same code run
 two backends for our two event loops: AnyEvent::Impl::Tk for
@@ -203,59 +205,85 @@ calls for timers and IO watchers in both modes.
 For example, a periodic timer to check if the ecasound engine was active
 or had completed its rendering or recording run:
 
+
+=begin perl
+
     $project->{events}->{poll_engine} = AE::timer(0, 1, \&::engine_monitor);
 
+=end perl
+
 And an input watcher to collect keystrokes and trigger
-actions (note: cargo-culted code of a desperate, ignorant elf):
+actions.
+
+
+=begin perl
 
     $project->{events}->{stdin} = AE::io(*STDIN, 0,
         sub {
                 &{$text->{term_attribs}->{callback_read_char}}()
             });
 
+=end perl
+
+Santa knitted his bushy brows. "Couldn't that be simplified?"
+
+=begin perl
+
+    $project->{events}->{stdin} = AE::io(*STDIN, 0, text->{term_attribs}->{callback_read_char} )
+
+=end perl
+
+"Please forgive the cargo-culted code of a desperate,
+ignorant elf!"
+
+He gave me a knowing look.
+
+"I've been there," he said. We were clearly bonding.
+
 Ctrl-C handling:
 
     $project->{events}->{sigint} = AE::signal('INT', \&cleanup_exit);
 
-Santa knitted his bushy brows.
 
-"A bit confusing, I'd have to copy-pasta if I wanted to use it."
-
-"That's all I ever did, too." We were clearly bonding.
-
-=head1 In with the New: Tickit, IO::Async and Friends
+=head1 In with the New: Tickit, IO::Async, Tk::Tickit::Bridge 
 
 "So why abandon ReadLine, if it was working?"
 
 "Someone wanting to work efficiently in the terminal needs
 to be able to use function keys, cursor keys and printable
 keys for arbitrary purposes, including all the shift states
-their keyboards support."
+their keyboards support.
 
 "And as programmer, I want the full range of key
 combinations available. Nama started with a command prompt
 only, but to mark a time position, for example, it's much
 more convenient to have a single keypress trigger a
-callback."
+callback.
 
 "We wanted to add keyboard modes using cursor keys to select
 tracks, effects, parameters; increment and decrement them;
 change increment stepsize; step through audio files; and
 bump marks into precisely wanted position on the
-timeline."
+timeline.
 
-"And we've done that. It's a perlish environment, familiar
-to shell users: tab completion of commands and filenames,
-command history, a scrollback buffer; help available at your
-fingertips. You can also enter and evaluate perl code. The
-setup is similar to what we had with Gnu ReadLine but much
-snappier, more capable and easier to code and maintain.
+"And we've done that. It's a programmers environment -- tab
+completion of commands and filenames, command history, a
+scrollback buffer, with help available by typing C<h
+keyword>.  You can also enter and evaluate perl code. The
+setup is similar to what we had with Gnu ReadLine but
+snappier, more capable, and easier to maintain.
+
+"We did have to work hard to emulate the way prompts and
+commands scroll with terminal output, just like in
+the terminal session."
 
 "How does event processing work with Tickit?"
 
 "Both conceptually, and in terms of code, it is much
 simpler. Let's start with the user-facing part.  In the
-config file we map keys to callbacks."
+config file we map keys to callbacks.
+
+=begin code
 
     hotkeys:
       effect_mode:
@@ -275,17 +303,23 @@ config file we map keys to callbacks."
         M-Down: previous_stepsize(3)
         M-PageDown: enter_stepsize
 
-For each keystroke, or line of text entered, or mouse
+=end code
+
+"For each keystroke, or line of text entered, or mouse
 action, or timer or IO trigger, Tickit can fire the
 registered callback. The callback receives an object
 representing the event. The following events represent user inputs:
+
+=begin code
 
     Tickit::Event::Key
     Tickit::Event::Focus
     Tickit::Event::Mouse
     Tickit::Event::Resize
 
-For key events, you can query the shift state with a
+=end code
+
+"For key events, you can query the shift state with a
 bitmask, or just look at the string representation. Shift is
 shown with the 'S-' prefix, Alt with 'M-' (equivalent to a
 preceding Escape or Meta key) and Ctrl as 'C-'. Shift
@@ -324,6 +358,8 @@ lifting. We also have some special code to handle Ctrl-Z,
 Ctrl-C and Ctrl-Q inputs. Their handlers set a
 'quit_requested' flag that interrupts the event loop.
 
+=begin perl
+
     package Audio::Nama::Graphical;
 
     sub loop {
@@ -346,6 +382,14 @@ Ctrl-C and Ctrl-Q inputs. Their handlers set a
         }
     }
 
+	package Audio::Nama::Text;
+
+	sub loop {
+		$text->{tickit}->run;
+	}
+
+=end perl
+
 With enough coding and debugging iterations, we got it all
 working. The images here are from a real project with 150
 tracks and ten buses, created at the terminal.  The GUI does
@@ -360,7 +404,7 @@ So I told my visitor, "Thank you, Santa for putting Tickit,
 its widget families, IO::Async and friends in
 I<my> stocking early enough to have version 2 of Nama
 available to stuff in stockings of expectant
-users. I was surprised that so much could fit!"
+users this Christmas. I was surprised that so much could fit!"
 
 He gave me a bear hug and stomped off through the
 snow back to his regular workshops.
