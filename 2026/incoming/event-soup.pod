@@ -17,10 +17,10 @@ Topic: Audio::Nama
 "Soup sounds good!" said Santa, with a hearty interest in food,
 meals and warmth in whatever form.
 
-He'd shown up at our remote shed with its snow-covered corrugated
-roof, power and network cables hanging from the ceiling, the
-only sources of warmth a Japanese hibachi burning charcoal
-and the heat of a couple servers.
+He'd shown up at our remote shed with its snow-covered,
+corrugated roof. Power and network cables were hanging from
+the ceiling, and the only sources of warmth a Japanese
+hibachi burning charcoal and the heat of a couple servers.
 
 We did have soup, made of barbecued squash blended with milk
 and flavored with salt and pepper.
@@ -58,7 +58,7 @@ then gestured with the stem to a sign on the wall
 I<Pay Only For What You Use.>
 
 "You must have grown up in the Depression," Santa
-considered, lighting his pipe. "You save on everything,
+considered, taking another puff. "You save on everything,
 even in your software project, what you call a 'lightweight
 audio workstation', the one with events."
 
@@ -82,7 +82,7 @@ For what it does, Nama is very economical in code.
 
 <table>
   <thead>
-    <tr><th>Software</th><th>Lines of code</th></tr>
+    <tr><th>Software</th><th>Lines of code, including headers (approximate)</th></tr>
   </thead>
   <tbody>
     <tr><td><a href="https://ardour.org/">Ardour</a></td><td>558,000</td></tr>
@@ -107,11 +107,11 @@ to the details."
 
 "Not only is it small," I continued, "being written in Perl,
 it can easily incorporate other software, such as the
-L<Midish|https://midish.org/> MIDI sequencer shell,
+L<Midish|https://midish.org/> MIDI sequencer shell and the
 L<Klick|https://github.com/Allfifthstuning/klick/>,
-metronome. The tempo map and click track let you
-positions in bar/beat/tick notation. We also have
-preliminary support for Gene Boggs's
+metronome. When you record to a click track
+you can specify timeline positions using bar/beat/tick
+notation. We also have preliminary support for Gene Boggs's
 L<RtMidi|https://metacpan.org/search?q=MIDI%3A%3ARt>
 distributions.
 
@@ -121,7 +121,7 @@ so many?" Santa asked, genuinely curious.
 "There weren't so many choices when I started way back when.
 L<Ardour|https://ardour.org/> was hard to compile, and L<Audacity|https://www.audacityteam.org/> couldn't perform
 realtime effects processing. L<Ecasound|https://ecasound.seul.org/> could. It has all the
-primitives, just needing a front end.
+primitives of a digital audio workstation, just needing a front end.
 
 "And while there are plenty of full-featured Linux audio
 applications today, few are accessible to console users
@@ -161,7 +161,7 @@ and mixing are available through a terminal
 interface, but I hear you've got a GUI as well. How's that
 going?"
 
-=head1 Where We Started: Tk, ReadLine, C<AnyEvent>
+=head1 Where We Started: Tk, ReadLine, AnyEvent
 
 "It was working a while back: a Tk GUI for basic functions,
 while the user could see diagnostics and access the full command set in
@@ -212,13 +212,17 @@ Tk's MainLoop.
 ReadLine already knows about Tk so the code was
 simple, a very low bar to entry.
 
+AnyEvent provided adapters for different event loops, so the
+same code for timers, key input monitoring, etc. could be
+used in graphical and terminal modes.
+
 =head1 In with the New: C<Tickit>, C<IO::Async>, C<Tk::Tickit::Bridge> 
 
 "So why abandon ReadLine, if it was working?"
 
 "Someone wanting to work efficiently in the terminal needs
 to be able to use function keys, cursor keys and printable
-keys for arbitrary purposes, including all the shift states
+keys for arbitrary purposes, including all the modifier states
 their keyboards support.
 
 "And as programmer, I want the full range of key
@@ -227,9 +231,9 @@ only, but to mark a time position, for example, it's much
 more convenient to have a single keypress trigger a
 callback.
 
-"We wanted to add keyboard modes using cursor keys to select
-tracks, effects, parameters; increment and decrement them;
-change increment step size; step through audio files; and
+"We wanted to add keyboard modes using cursor keys to 
+select tracks and effects, increment and decrement parameters;
+change step size; scan through audio files; and
 adjust mark positions on the timeline.
 
 =begin html
@@ -256,11 +260,12 @@ toward the bottom of the screen."
 
 "How does event processing work with L<Tickit>?"
 
-"It is much simpler due to representing events as
-objects you can query. An excellent design thanks to perl
-luminary Paul Evans. Let's start with the user-facing part.
-In the config file we map keys to callbacks. For example our
-keyboard mode for adjusting effect parameters:
+"Developed by Perl luminary Paul Evans, Tickit represents
+events as objects you can query.
+
+Let's start with the user-facing part. In the config file
+we map keys to callbacks. For example our keyboard mode for
+adjusting effect parameters:
 
 =begin code
 
@@ -301,9 +306,8 @@ representing the event. The following events represent user inputs:
 "For key events, you can query the shift state with a
 bitmask, or just look at the string representation. Shift is
 shown with the 'S-' prefix, Alt with 'M-' (equivalent to a
-preceding Escape or Meta key) and Ctrl as 'C-'. Shift
-states can be stacked, for example 'M-S-a'. You can
-also inspect a bitmask showing the shift states.
+preceding Escape or Meta key) and Ctrl as 'C-'. Modifier 
+states can be stacked, for example 'M-S-a' for Shift-Alt-a.
 
 "Systematic and comprehensive!" exclaimed Santa. "So how do
 you combine the Tk event loop with Tickit's event
@@ -312,15 +316,20 @@ loop?"
 "There is more than one way to do it, but the pattern is called
 I<chaining> event loops, where one event loop drives or pumps
 another. Terminal mode uses Tickit with L<IO::Async::Loop>.
-That's simple. With Tk, we run its event loop, vacuuming
-up keypresses and mouse actions in all windows using the bind all tag.
+That's the simpler case. 
 
-Every 10 ms a timer triggers a single run of Tickit's event
-loop to handle any needed processing.  If the mouse pointer
-is over the terminal window, we translate keypresses to
-L<Tickit::Event> objects and supply them to Tickit's event
-loop. Users can enter commands in the terminal
-as though the GUI were not there.
+"In GUI mode, the Tk event loop is master, vacuuming up
+keypresses and mouse actions in all windows using the bind
+all tag.
+
+"Every 10 ms a timer triggers a single run of Tickit's event
+loop (C<IO::Async>'s C<loop_once(0)> method) to handle any
+needed processing for terminal input, timers, engine
+polling, screen redraw, etc.  
+
+"When the mouse pointer is outside the GUI windows,
+L<Tk::Tickit::Bridge> translates keyboard events received by
+Tk and forwards them to Tickit for terminal input."
 
 =begin html
 
@@ -332,37 +341,37 @@ as though the GUI were not there.
 
 =end html
 
-Translating events is more involved than I could handle by
+"Translating events is more involved than I could handle by
 the Christmas deadline for stocking stuffers, but was easily
 achieved with AI help. Together we created a separate
 distribution, L<Tk::Tickit::Bridge>, which does the heavy
 lifting. We also have some special code to handle Ctrl-Z,
 Ctrl-C and Ctrl-Q inputs. Their handlers set a
-'quit_requested' flag that interrupts the event loop.
+'quit_requested' flag that interrupts the event loop."
 
 =begin perl
 
-    package Audio::Nama::Graphical;
+	package Audio::Nama::Graphical;
 
-    sub loop {
-        my $pump_async;
-        $pump_async = sub {
-            return if $gui->{quit_requested};
-            $text->{loop}->loop_once(0);
-            return if $gui->{quit_requested};
-            $gui->{main_window}->after(10, $pump_async);
-        };
-
-        $gui->{main_window}->afterIdle($pump_async);
-        while (not $gui->{quit_requested}) {
-            Tk::DoOneEvent(0);
-        }
-        if (delete $gui->{quit_requested}) {
-            stop_transport() if $this_engine->started;
-            save_state();
-            cleanup_exit();
-        }
-    }
+	sub loop {
+		my $pump_async;
+		$pump_async = sub {
+			return if $gui->{quit_requested};
+			$text->{loop}->loop_once(0);
+			return if $gui->{quit_requested};
+			$gui->{main_window}->after(10, $pump_async);
+		};
+		
+		$gui->{main_window}->afterIdle($pump_async);
+		while (not $gui->{quit_requested}) {
+			Tk::DoOneEvent(0);
+		}
+		if (delete $gui->{quit_requested}) {
+			stop_transport() if $this_engine->started;
+			save_state();
+			cleanup_exit();
+		}
+	}
 
 	package Audio::Nama::Text;
 
@@ -374,13 +383,14 @@ Ctrl-C and Ctrl-Q inputs. Their handlers set a
 
 With enough coding and debugging iterations, we got it all
 working. The images here are from a real project with 150
-tracks and ten buses, created at the terminal.  The GUI does
-have some limitations. Although a useful subset of functions
-is available, there are noticeable delays generating
-waveform graphics and initializing the GUI when the project
-is as large as this. It's working correctly for now, and can be optimized
-later. Whenever you need it, the command line is
-available. 
+tracks and 30 buses, created at the terminal using Nama with
+several other Linux audio applications.
+
+The GUI does have some limitations. With the project as
+large as this, there are noticeable delays generating
+waveform graphics and initializing the windows. Once loaded,
+the GUI is responsive. Whenever you need it, the command
+line is available. 
 
 The README includes install guides for Debian, Fedora,
 Slackware, Slint and Arch Linux distributions.
