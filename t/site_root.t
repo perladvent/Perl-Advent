@@ -22,6 +22,16 @@ subtest 'build-site.sh deploys root files' => sub {
     like $build, qr{^cp \./\*\.html out/$}m,    'copies root *.html (404.html) into out/';
 };
 
+subtest 'build-site.sh copies static assets after advcal' => sub {
+    my $build = slurp( 'script', 'build-site.sh' );
+    # advcal rmtree's its output dir, so an earlier copy would be wiped.
+    my $last_advcal = 0;
+    $last_advcal = $-[0] while $build =~ /^\s*advcal /mg;
+    my $copy = index $build, 'cp -R "$asset_dir/." "../$target/"';
+    ok $last_advcal, 'finds advcal';
+    cmp_ok $copy, '>', $last_advcal, 'copies share/static after both advcal runs';
+};
+
 # Every root-absolute URL a page loads or links to, from attributes and CSS.
 sub urls {
     my ($dom) = @_;
