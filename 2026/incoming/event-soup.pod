@@ -1,0 +1,403 @@
+Title: Event Soup: Pumping keypresses, timers, etc. between Tk and the Tickit terminal library
+Author: Joel Roth <joelz@pobox.com>
+Topic: Audio::Nama
+
+=encoding utf8
+
+=begin html
+
+<figure>
+  <img src="waveform1.png" width="795" height="441"
+       alt="Nama waveform window">
+  <figcaption>Nama waveform window</figcaption>
+</figure>
+
+=end html
+
+"Soup sounds good!" said Santa, with a hearty interest in food,
+meals and warmth in whatever form.
+
+He'd shown up at our remote shed with its snow-covered,
+corrugated roof. Power and network cables were hanging from
+the ceiling; the only source of warmth a Japanese
+hibachi burning charcoal and the heat of a couple servers.
+
+We did have soup, made of barbecued squash blended with milk
+and flavored with salt and pepper.
+
+"But what I really came for," said Santa, after a couple of
+large servings, "is to learn about how GUI and terminal
+libraries can share event loops, so keyboard and mouse input
+go to the right places without glitches, freezes, or
+anything unexpected happening. You know, the Super Mario
+plumbing of it all."
+
+=begin html
+
+<figure>
+  <img src="track-listing.png" width="742" height="376"
+       alt="Nama GUI main window">
+  <figcaption>Nama GUI main window</figcaption>
+</figure>
+
+=end html
+
+What with all the changes at the North Pole workshops, Santa
+had developed an interest in computer science along with a
+passion for some older games.  He had recently renamed the
+complex 'North Pole Information and Manufacturing' to give
+more prominence to the always important information side of
+their operations.
+
+So he came down to the trenches to visit with me, Angora
+Vinyl Bombast, as I worked on a hobby project, as pared down
+yet functional as our cozy shed.
+
+He lit up his pipe, took a thoughtful puff or two,
+then gestured with the stem to a sign on the wall:
+I<Pay Only For What You Use.>
+
+"You must have grown up in the Depression," Santa
+considered, taking another puff. "You save on everything,
+even in your software project, what you call a 'lightweight
+audio workstation', the one with events."
+
+For what it does, Nama is very economical in code.
+
+=head1 Features
+
+=for :list
+* Multitrack recording, editing, effects processing, mixing and mastering
+* Mature audio processing library
+* Internal, LADSPA and LV2 plugins
+* Envelope and MIDI parameter control
+* Arbitrary audio network topology
+* Integrated MIDI sequencer
+* Integrated metronome
+* Works with JACK and ALSA
+
+=head1 Codebase comparison
+
+=begin html
+
+<table style="width: 100%; margin-bottom: 2em;">
+  <thead>
+    <tr>
+      <th style="text-align: left; width: 60%;">Software</th>
+      <th>Lines of code, including headers (approximate)</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td><a href="https://ardour.org/">Ardour</a></td><td>558,000</td></tr>
+    <tr><td><a href="https://www.audacityteam.org/">Audacity</a></td><td>290,000</td></tr>
+    <tr><td><a href="https://qtractor.org/">Qtractor</a></td><td>133,000</td></tr>
+    <tr><td><a href="https://metacpan.org/dist/Audio-Nama">Nama</a></td><td>18,000</td></tr>
+    <tr>
+      <td style="padding-left: 3em;"><a href="https://ecasound.seul.org/">Ecasound</a> — audio library</td>
+      <td>60,000</td>
+    </tr>
+    <tr>
+      <td style="padding-left: 3em;"><a href="https://midish.org/">Midish</a> — MIDI sequencer</td>
+      <td>22,000</td>
+    </tr>
+    <tr>
+      <td style="padding-left: 3em;"><a href="https://github.com/Allfifthstuning/klick/">Klick</a> — metronome</td>
+      <td>3,500</td>
+    </tr>
+  </tbody>
+</table>
+
+
+=end html
+
+
+"Nama is light because all it does is routing,
+housekeeping, managing the audio engine,
+and providing graphical and terminal user
+interfaces."
+
+"That's still a lot," said Santa, "when you drill down
+to the details."
+
+"Not only is it small," I continued, "being written in Perl,
+it can easily incorporate other software, such as the
+L<Midish|https://midish.org/> MIDI sequencer shell and the
+L<Klick|https://github.com/Allfifthstuning/klick/>
+metronome. When you record to a click track,
+you can specify timeline positions using bar/beat/tick
+notation. We also have preliminary support for Gene Boggs's
+L<RtMidi|https://metacpan.org/search?q=MIDI%3A%3ARt>
+distributions."
+
+"Why write another audio application when there are already
+so many?" Santa asked, genuinely curious.
+
+"There weren't so many choices when I started way back when.
+L<Ardour|https://ardour.org/> was hard to compile, and L<Audacity|https://www.audacityteam.org/> couldn't perform
+realtime effects processing. L<Ecasound|https://ecasound.seul.org/> could. It has all the
+primitives of a digital audio workstation, just needing a front end.
+
+"And while there are plenty of full-featured Linux audio
+applications today, few are accessible to console users
+wanting to do music production or even basic audio tasks,
+especially users of braille displays and screen readers.
+While using screen readers over a GUI is possible,
+navigating the GUI windows with an accessibility layer
+represents extra complexity that we can avoid by using the
+terminal. And why pay for what you're not using?"
+
+At this, Santa gave me a big slap on the back. The North
+Pole had undergone several rounds of cost-cutting,
+including such draconian measures as limiting refills to his
+cookie and candy jars. I offered him another bowl of soup,
+this time with scones and butter,  which he gratefully
+accepted.
+
+=begin html
+
+<figure>
+  <img src="terminal.png" width="775" height="502"
+       alt="Nama terminal track display">
+  <figcaption>Terminal track display. 'shb' is short for 'show-bus'.</figcaption>
+</figure>
+
+=end html
+
+"I think it's great that audio recording, effects processing
+and mixing are available through a terminal
+interface, but I hear you've got a GUI as well. How's that
+going?"
+
+=head1 Where We Started: Tk, ReadLine, AnyEvent
+
+"It was working a while back: a Tk GUI for basic functions,
+while the user could see diagnostics and access the full command set in
+the terminal. The GUI was optional because some console
+users didn't want to install Tk; they didn't even have X. So
+we had two separate modes: graphical plus text and text
+only."
+
+"How did you handle the terminal?"
+
+"We used GNU ReadLine."
+
+"Even I know about ReadLine," Santa interjected. "It's the
+standard terminal library used in hundreds if not
+thousands of free software applications and probably
+many commercial products as well."
+
+"Well, there are several readline libraries, GNU ReadLine is
+the most featureful and is widely used in the free software
+world. From Perl it's accessible via L<Term::ReadLine::Gnu>.
+And it has features to share event processing with Tk."
+
+Santa's ears perked up. He'd become an avid
+student.
+
+"So how did you integrate Tk with ReadLine?"
+
+I began to explain. Event loops provide a way for a program
+to handle keystrokes, mouse actions, timers, file-descriptor
+and socket IO -- events that happen while a program is
+running. Each incoming action (event) triggers a callback, a
+piece of code, or I<handler>, then performs the necessary
+processing.
+
+In Nama we create a $ui object in one of two classes,
+C<Audio::Nama::Text> or C<Audio::Nama::Graphical> (when started
+with the C<-g> flag).  The two classes have identically named
+methods. In practice, the code in text mode always runs, and
+the Text class has no-op method stubs for operations where
+we service GUI windows. For example,
+C<$ui-E<gt>remove_track_gui($n)> performs an action only in
+graphical mode.
+
+After initialization, C<$ui-E<gt>loop()> runs the appropriate
+event loop. In text mode, it was L<Event>; in graphical mode,
+Tk's MainLoop.
+
+ReadLine already knows about Tk, so the code was
+simple, a very low bar to entry.
+
+AnyEvent provides adapters for different event loops, so the
+same code for timers, key input monitoring, etc. could be
+used in graphical and terminal modes.
+
+=head1 In with the New: C<Tickit>, C<IO::Async>, C<Tk::Tickit::Bridge> 
+
+"So why abandon ReadLine, if it was working?"
+
+"Someone wanting to work efficiently in the terminal needs
+to be able to use function keys, cursor keys and printable
+keys for arbitrary purposes, including all the modifier states
+their keyboards support.
+
+"And as a programmer, I want the full range of key
+combinations available. Nama started with a command prompt
+only, but to mark a time position, for example, it's much
+more convenient to have a single keypress trigger a
+callback.
+
+"We wanted to add keyboard modes using cursor keys to 
+select tracks and effects; increment and decrement parameters;
+change step size; scan through audio files; and
+adjust mark positions on the timeline.
+
+=begin html
+
+<figure>
+  <img src="effects-window.png" width="812" height="379"
+       alt="Nama GUI effects window">
+  <figcaption>Nama GUI effects window</figcaption>
+</figure>
+
+=end html
+
+"And we've done that. It's a programmer's environment -- tab
+completion of commands and filenames, command history, a
+scrollback buffer, with help available by typing C<h
+I<keyword>>.  You can also enter and evaluate Perl code. The
+setup is similar to what we had with GNU ReadLine but
+snappier and more capable.
+
+"We did have to work hard to emulate the familiar way
+prompts and commands interleave with output in a terminal session. The text
+entry widget needs to move as the scroller window expands
+toward the bottom of the screen."
+
+"How does event processing work with L<Tickit>?"
+
+"Developed by Perl luminary Paul Evans, Tickit represents
+events as objects you can query.
+
+"Let's start with the user-facing part. In the config file
+we map keys to callbacks. For example our keyboard mode for
+adjusting effect parameters:
+
+=begin code
+
+    hotkeys:
+      effect_mode:
+        Insert: previous_track
+        Delete: next_track
+        Home: previous_effect
+        End: next_effect
+        PageUp: previous_param
+        PageDown: next_param
+        Left: decrement_param
+        Right: increment_param
+        Up: increment_param_10
+        Down: decrement_param_10
+        M-Right: next_stepsize # increase by factor of about two, next in sequence 1, 2, 5, 10...
+        M-Left: previous_stepsize
+        M-Up: next_stepsize(3) # increase by factor of ten
+        M-Down: previous_stepsize(3)
+        M-PageDown: enter_stepsize
+
+=end code
+
+"For each keystroke, or line of text entered, or mouse
+action, or timer or IO trigger, Tickit can fire the
+registered callback. The callback receives an object
+representing the event. The following events represent user inputs:
+
+=begin code
+
+    Tickit::Event::Key
+    Tickit::Event::Focus
+    Tickit::Event::Mouse
+    Tickit::Event::Resize
+
+=end code
+
+"For key events, you can query the modifier state with a
+bitmask, or just look at the string representation. Shift is
+shown with the 'S-' prefix, Alt with 'M-' (equivalent to a
+preceding Escape or Meta key) and Ctrl as 'C-'. Modifiers
+can be combined, for example 'M-S-a' for Shift-Alt-a."
+
+"Systematic and comprehensive!" exclaimed Santa. "So how do
+you combine the Tk event loop with Tickit's event
+loop?"
+
+"There is more than one way to do it, but the pattern is called
+I<chaining> event loops, where one event loop drives or pumps
+another. Terminal mode uses Tickit with L<IO::Async::Loop>.
+That's the simpler case. 
+
+"In GUI mode, the Tk event loop is master, vacuuming up
+keypresses and mouse actions in all windows using the bind
+all tag.
+
+"Every 10 ms, a timer triggers a single run of Tickit's event
+loop (C<IO::Async>'s C<loop_once(0)> method) to handle any
+needed processing for terminal input, timers, engine
+polling, screen redraw, etc.  
+
+"When the mouse pointer is outside the GUI windows,
+L<Tk::Tickit::Bridge> translates keyboard events received by
+Tk and forwards them to Tickit for terminal input."
+
+"Translating events was more involved than I could handle by
+the Christmas deadline for stocking stuffers, but was easily
+achieved with AI help. Together we created a separate
+distribution, L<Tk::Tickit::Bridge>, which does the heavy
+lifting. We also have some special code to handle Ctrl-Z,
+Ctrl-C and Ctrl-Q inputs. Their handlers set a
+'quit_requested' flag that interrupts the event loop."
+
+=begin perl
+
+	package Audio::Nama::Graphical;
+
+	sub loop {
+		my $pump_async;
+		$pump_async = sub {
+			return if $gui->{quit_requested};
+			$text->{loop}->loop_once(0);
+			return if $gui->{quit_requested};
+			$gui->{main_window}->after(10, $pump_async);
+		};
+		
+		$gui->{main_window}->afterIdle($pump_async);
+		while (not $gui->{quit_requested}) {
+			Tk::DoOneEvent(0);
+		}
+		if (delete $gui->{quit_requested}) {
+			stop_transport() if $this_engine->started;
+			save_state();
+			cleanup_exit();
+		}
+	}
+
+	package Audio::Nama::Text;
+
+	sub loop {
+		$text->{tickit}->run;
+	}
+
+=end perl
+
+With enough coding and debugging iterations, we got it all
+working. The images here are from a real project with 150
+tracks and 30 buses, created at the terminal using Nama with
+several other Linux audio applications.
+
+The GUI does have some limitations. With a project as
+large as this, there are noticeable delays generating
+waveform graphics and initializing the windows. Once loaded,
+the GUI is responsive. Whenever you need it, the command
+line is available. 
+
+The L<README|https://github.com/bolangi/nama#readme> has
+links to install guides for Debian, Fedora, Slackware, Slint
+and Arch Linux distributions.
+
+So I told Santa, "Thanks to you and Paul Evans for putting Tickit,
+IO::Async and friends in
+I<my> stocking some years ago. I'm happy to have Nama 2.0
+ready to stuff into the stockings of expectant
+users this Christmas. I was surprised that so much could fit!"
+
+Santa gave me a bear hug and stomped off through the
+snow back to his regular workshops.
