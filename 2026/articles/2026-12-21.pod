@@ -28,7 +28,7 @@ and flavored with salt and pepper.
 "But what I really came for," said Santa, after a couple of
 large servings, "is to learn about how GUI and terminal
 libraries can share event loops, so keyboard and mouse input
-go to the right places without glitches, freezes, or
+goes to the right places without glitches, freezes, or
 anything unexpected happening. You know, the Super Mario
 plumbing of it all."
 
@@ -186,7 +186,7 @@ standard terminal library used in hundreds if not
 thousands of free software applications and probably
 many commercial products as well."
 
-"Well, there are several readline libraries, GNU ReadLine is
+"Well, there are several readline libraries; GNU ReadLine is
 the most featureful and is widely used in the free software
 world. From Perl it's accessible via L<Term::ReadLine::Gnu>.
 And it has features to share event processing with Tk."
@@ -200,10 +200,10 @@ I began to explain. Event loops provide a way for a program
 to handle keystrokes, mouse actions, timers, file-descriptor
 and socket IO -- events that happen while a program is
 running. Each incoming action (event) triggers a callback, a
-piece of code, or I<handler>, then performs the necessary
+piece of code, or I<handler>, that then performs the necessary
 processing.
 
-In Nama we create a $ui object in one of two classes,
+In Nama we create a C<$ui> object in one of two classes,
 C<Audio::Nama::Text> or C<Audio::Nama::Graphical> (when started
 with the C<-g> flag).  The two classes have identically named
 methods. In practice, the code in text mode always runs, and
@@ -223,7 +223,7 @@ AnyEvent provides adapters for different event loops, so the
 same code for timers, key input monitoring, etc. could be
 used in graphical and terminal modes.
 
-=head1 In with the New: C<Tickit>, C<IO::Async>, C<Tk::Tickit::Bridge> 
+=head1 In with the New: C<Tickit>, C<IO::Async>, C<Tk::Tickit::Bridge>
 
 "So why abandon ReadLine, if it was working?"
 
@@ -238,7 +238,7 @@ only, but to mark a time position, for example, it's much
 more convenient to have a single keypress trigger a
 callback.
 
-"We wanted to add keyboard modes using cursor keys to 
+"We wanted to add keyboard modes using cursor keys to
 select tracks and effects; increment and decrement parameters;
 change step size; scan through audio files; and
 adjust mark positions on the timeline.
@@ -274,7 +274,7 @@ events as objects you can query.
 we map keys to callbacks. For example our keyboard mode for
 adjusting effect parameters:
 
-=begin code
+    #!vim yaml
 
     hotkeys:
       effect_mode:
@@ -293,8 +293,6 @@ adjusting effect parameters:
         M-Up: next_stepsize(3) # increase by factor of ten
         M-Down: previous_stepsize(3)
         M-PageDown: enter_stepsize
-
-=end code
 
 "For each keystroke, or line of text entered, or mouse
 action, or timer or IO trigger, Tickit can fire the
@@ -323,7 +321,7 @@ loop?"
 "There is more than one way to do it, but the pattern is called
 I<chaining> event loops, where one event loop drives or pumps
 another. Terminal mode uses Tickit with L<IO::Async::Loop>.
-That's the simpler case. 
+That's the simpler case.
 
 "In GUI mode, the Tk event loop is master, vacuuming up
 keypresses and mouse actions in all windows using the bind
@@ -332,7 +330,7 @@ all tag.
 "Every 10 ms, a timer triggers a single run of Tickit's event
 loop (C<IO::Async>'s C<loop_once(0)> method) to handle any
 needed processing for terminal input, timers, engine
-polling, screen redraw, etc.  
+polling, screen redraw, etc.
 
 "When the mouse pointer is outside the GUI windows,
 L<Tk::Tickit::Bridge> translates keyboard events received by
@@ -348,33 +346,33 @@ Ctrl-C and Ctrl-Q inputs. Their handlers set a
 
 =begin perl
 
-	package Audio::Nama::Graphical;
+    package Audio::Nama::Graphical;
 
-	sub loop {
-		my $pump_async;
-		$pump_async = sub {
-			return if $gui->{quit_requested};
-			$text->{loop}->loop_once(0);
-			return if $gui->{quit_requested};
-			$gui->{main_window}->after(10, $pump_async);
-		};
-		
-		$gui->{main_window}->afterIdle($pump_async);
-		while (not $gui->{quit_requested}) {
-			Tk::DoOneEvent(0);
-		}
-		if (delete $gui->{quit_requested}) {
-			stop_transport() if $this_engine->started;
-			save_state();
-			cleanup_exit();
-		}
-	}
+    sub loop {
+        my $pump_async;
+        $pump_async = sub {
+            return if $gui->{quit_requested};
+            $text->{loop}->loop_once(0);
+            return if $gui->{quit_requested};
+            $gui->{main_window}->after( 10, $pump_async );
+        };
 
-	package Audio::Nama::Text;
+        $gui->{main_window}->afterIdle($pump_async);
+        while ( not $gui->{quit_requested} ) {
+            Tk::DoOneEvent(0);
+        }
+        if ( delete $gui->{quit_requested} ) {
+            stop_transport() if $this_engine->started;
+            save_state();
+            cleanup_exit();
+        }
+    }
 
-	sub loop {
-		$text->{tickit}->run;
-	}
+    package Audio::Nama::Text;
+
+    sub loop {
+        $text->{tickit}->run;
+    }
 
 =end perl
 
@@ -387,7 +385,7 @@ The GUI does have some limitations. With a project as
 large as this, there are noticeable delays generating
 waveform graphics and initializing the windows. Once loaded,
 the GUI is responsive. Whenever you need it, the command
-line is available. 
+line is available.
 
 The L<README|https://github.com/bolangi/nama#readme> has
 links to install guides for Debian, Fedora, Slackware, Slint
