@@ -75,7 +75,7 @@ for year in 1999 $(seq 2011 2026); do
     else
         advcal -c advent.ini -o "../$target" --https
     fi
-    # advcal rebuilds its output dir with only top-level static files, so copy the tree after it.
+    # WWW::AdventCalendar::build rmtree's the output dir and copies only top-level static files.
     cp -R "$asset_dir/." "../$target/"
     # Until December 1, a static feed replaces advcal's ever-changing one.
     ../script/coming-soon-feed.sh "$year" "$target"

@@ -29,6 +29,7 @@ subtest 'build-site.sh copies static assets after advcal' => sub {
     $last_advcal = $-[0] while $build =~ /^\s*advcal /mg;
     my $copy = index $build, 'cp -R "$asset_dir/." "../$target/"';
     ok $last_advcal, 'finds advcal';
+    isnt $copy, -1, 'finds the share/static copy';
     cmp_ok $copy, '>', $last_advcal, 'copies share/static after both advcal runs';
 };
 
