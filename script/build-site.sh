@@ -69,17 +69,14 @@ for year in 1999 $(seq 2011 2026); do
 
     asset_dir="share/static"
     mkdir -p "$asset_dir"
-    mkdir -p "../$target/$asset_dir"
-
-    if [[ $(ls "$asset_dir/" | wc -l) -gt 0 ]]; then
-        cp -R "$asset_dir/"* "../$target/"
-    fi
 
     if [[ ${today:-} ]]; then
         advcal -c advent.ini -o "../$target" --https --today "$today"
     else
         advcal -c advent.ini -o "../$target" --https
     fi
+    # WWW::AdventCalendar::build rmtree's the output dir and copies only top-level static files.
+    cp -R "$asset_dir/." "../$target/"
     # Until December 1, a static feed replaces advcal's ever-changing one.
     ../script/coming-soon-feed.sh "$year" "$target"
 

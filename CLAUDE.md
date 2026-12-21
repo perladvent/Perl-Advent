@@ -231,8 +231,9 @@ Example:
 1. Generate archive pages from `archives.yaml` using `mkarchives`
 2. For 1999 and each year from 2011 (the `seq` range in the script; 2000-2010
    are copied verbatim):
-   - Copy static assets to `out/YEAR/`
    - Run `advcal -c advent.ini -o ../out/YEAR --https` to generate HTML
+   - Copy static assets to `out/YEAR/`, after advcal, which wipes its output
+     dir and copies back only top-level static files
    - When advcal wrote its pre-season feed, `script/coming-soon-feed.sh` swaps
      in the static `coming-soon.atom.xml` (see the script's header)
 3. Copy root assets (images, CSS, HTML)
