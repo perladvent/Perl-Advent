@@ -1,0 +1,461 @@
+Author: Takahiro Shimizu <anatofuz@gmail.com>
+Title: all-perl or: How to Run Historical Versions of Perl All at Once
+Topic: all-perl
+
+=encoding utf8
+
+=for :html
+<img src="all-perl-banner.png" alt="all-perl: 26 versions of Perl, from 1.0 to 5.44.0" width="800" style="max-width:100%;height:auto"/>
+
+Merry Christmas!
+
+Ever tried to figure out which Perl version a feature showed up in? Could you write C<E<lt>=E<gt>> in Perl 3? Would a script written for Perl 1 back in 1987 still run on today's perl?
+
+I gave a talk on Perl history at YAPC::Tokyo 2026, and I wanted real answers to questions like these. So I built L<all-perl|https://github.com/AnaTofuZ/all-perl>, a Docker image that runs your code on a whole lineup of historical Perls.
+
+This post covers how to use it, plus the access log scripts I wrote for the talk.
+
+=head2 Merry Christmas from 26 Perls!
+
+The idea comes straight from L<ruby/all-ruby|https://github.com/ruby/all-ruby>: run the same program on many versions at once. all-perl ships 26 of them, one per major release series from Perl 1.0 up to 5.44.0. There are no dev releases or intermediate point releases.
+
+If you have Docker, one command gets every one of them to say Merry Christmas:
+
+=begin code
+
+    #!vim sh
+    docker run --rm anatofuz/all-perl -e 'print "Merry Christmas!\n";'
+
+=end code
+
+=for :html
+<img src="all-perl-christmas.gif" alt="Perl 1.0 through 5.44.0 print Merry Christmas!" width="800" style="max-width:100%;height:auto"/>
+
+No juggling perlbrew installs. Your arguments go to every perl, and each one's stdout and stderr show up next to its version label. If any of them fails, all-perl exits with status 1.
+
+To run just a few versions, list them in C<ALL_PERL_BINS>. Here's the spaceship operator on Perl 3, Perl 4, and a modern perl:
+
+=begin code
+
+    #!vim sh
+    docker run --rm \
+      -e ALL_PERL_BINS='3.01 4.036 5.44.0' \
+      anatofuz/all-perl -e 'print 9 <=> 3, "\n";'
+
+=end code
+
+=for :html
+<img src="all-perl-spaceship.gif" alt="Trying &lt;=&gt; on Perl 3.01, 4.036, and 5.44.0" width="800" style="max-width:100%;height:auto"/>
+
+Perl 3.01 chokes with a syntax error, while 4.036 and 5.44.0 print C<1>. No digging through old changelogs required.
+
+You can also set a floor with something like C<ALL_PERL_SINCE=5.20>, which is handy when you only care about modern Perl.
+
+=head2 Bringing Old Perls to Today's Linux
+
+There isn't much to all-perl: a Debian-based Docker image and a shell script. The build downloads each version's source, checks its SHA-256, compiles it, and installs it to C</opt/perls/E<lt>versionE<gt>/bin/perl>.
+
+Of course, 1980s C doesn't compile cleanly on a modern Linux. Old code reached for C<sys_errlist>, which glibc dropped, so I swapped it for C<strerror>. The old Configure scripts also insisted on talking to a terminal, so I patched that out. From 5.6 on, Devel::PatchPerl handles the fixes.
+
+The C<all-perl> command just walks the version list and runs every installed perl that matches your filters. Perls 2 through 4 also get a C<-I> so they can find their bundled libraries.
+
+=head2 The Task: Aggregating an Access Log
+
+For the talk, I solved one task in the style of each era: summarizing an access log. Here's the sample log, C<access.log>. It's 15 lines, and one of them is malformed on purpose:
+
+    192.0.2.10 - - [25/Nov/2026:09:00:01 +0900] "GET /index.html HTTP/1.1" 200 5120
+    192.0.2.11 - - [25/Nov/2026:09:00:03 +0900] "GET /about.html HTTP/1.1" 200 2048
+    198.51.100.7 - - [25/Nov/2026:09:00:04 +0900] "GET /index.html HTTP/1.1" 304 0
+    192.0.2.10 - - [25/Nov/2026:09:01:12 +0900] "POST /login HTTP/1.1" 302 0
+    203.0.113.5 - - [25/Nov/2026:09:01:30 +0900] "GET /wp-admin/ HTTP/1.1" 404 512
+    192.0.2.12 - - [25/Nov/2026:09:02:00 +0900] "GET /index.html HTTP/1.1" 200 5120
+    192.0.2.10 - - [25/Nov/2026:09:02:15 +0900] "POST /login HTTP/1.1" 200 1024
+    this line is broken and should be ignored
+    203.0.113.5 - - [25/Nov/2026:09:03:00 +0900] "GET /wp-admin/ HTTP/1.1" 404 512
+    198.51.100.7 - - [25/Nov/2026:09:03:41 +0900] "GET /search?q=camel HTTP/1.1" 200 3300
+    192.0.2.11 - - [25/Nov/2026:09:04:02 +0900] "GET /index.html HTTP/1.1" 500 128
+    192.0.2.13 - - [25/Nov/2026:09:04:10 +0900] "GET /about.html HTTP/1.1" 200 2048
+    192.0.2.10 - - [25/Nov/2026:09:05:00 +0900] "POST /login HTTP/1.1" 401 64
+    203.0.113.5 - - [25/Nov/2026:09:05:30 +0900] "GET /wp-admin/ HTTP/1.1" 404 512
+    192.0.2.14 - - [25/Nov/2026:09:06:00 +0900] "GET /index.html HTTP/1.1" 200 5120
+
+The script reads the log line by line and counts requests per path, broken down by HTTP status. Paths with the most requests come first, and ties are sorted by path. It skips the malformed line, and you get:
+
+        5 /index.html              200:3 304:1 500:1
+        3 /login                   200:1 302:1 401:1
+        3 /wp-admin/               404:3
+        2 /about.html              200:2
+        1 /search?q=camel          200:1
+
+Let's see how the code changes from era to era.
+
+=head2 From Perl 1.0 to Perl 4
+
+=head3 Perl 1.0: Combining with UNIX Commands
+
+Perl 1.0 (1987) already had regexes and associative arrays. Here's the whole thing:
+
+=begin perl
+
+    #!/usr/bin/perl
+    # Perl 1.0 (1987)
+    # - No sort, so build the lines and pipe them to the external sort(1)
+    # - No local, so everything is global, even inside subroutines
+    # - No \d or \S, so spell out the character classes
+    # - No nested data structures, so count with a joined "path space status" key
+    # - No foreach, so loop with each and a C-style for
+
+    while (<>) {
+        if (/"[A-Z]+ ([^ ]+) [^"]*" ([0-9]+) /) {
+            $total{$1}++;
+            $bystatus{$1 . ' ' . $2}++;
+        }
+    }
+
+    sub statuses {
+        $line = '';
+        for ($s = 100; $s < 600; $s++) {    # sort the statuses without sort, too
+            if ($bystatus{$path . ' ' . $s}) {
+                $line = $line . $s . ':' . $bystatus{$path . ' ' . $s} . ' ';
+            }
+        }
+        chop($line);
+        $line;
+    }
+
+    open(SORT, '|LC_ALL=C sort -k1,1nr -k2,2');
+    while (($path, $n) = each(total)) {
+        printf SORT "%5d %-24s %s\n", $n, $path, do statuses();
+    }
+    close(SORT);
+
+=end perl
+
+If you know modern Perl, the C<while> loop at the top should look familiar. There's no C<\S> or C<\d> yet, so the character classes are spelled out. There are no nested hashes either, so the path and status get glued into one string key.
+
+Sorting is where it gets fun. Perl 1 had no built-in C<sort>, so the script pipes its output to the UNIX C<sort> command.
+
+C<do statuses()> to call a sub and a bare hash name in C<each(total)> are pretty old-school, too. And with no C<local> yet, C<statuses> just reads the global C<$path>.
+
+=for :html
+<img src="all-perl-v1.0.gif" alt="Running the Perl 1.0 script on Perl 1.0" width="800" style="max-width:100%;height:auto"/>
+
+=head3 Perl 2: Sorting Inside Perl
+
+Perl 2.001 can do the sorting itself with C<sort> and C<foreach>. It doesn't have C<E<lt>=E<gt>> or C<cmp> yet, though, so you write the comparison sub by hand.
+
+=begin perl
+
+    #!/usr/bin/perl
+    # Perl 2.0 (1988)
+    # - sort SUBROUTINE LIST can sort (no external sort needed)
+    # - local() keeps a subroutine's variables to itself
+    # - foreach is available
+    # - No <=> or cmp yet, so write the comparisons yourself
+
+    while (<>) {
+        if (/"[A-Z]+ ([^ ]+) [^"]*" ([0-9]+) /) {
+            $total{$1}++;
+            $bystatus{$1 . ' ' . $2}++;
+        }
+    }
+
+    sub bycount {
+        if ($total{$a} != $total{$b}) { $total{$b} - $total{$a}; }
+        elsif ($a lt $b) { -1; }
+        elsif ($a gt $b) { 1; }
+        else { 0; }
+    }
+
+    sub numerically { $a - $b; }
+
+    sub statuses {
+        local($path) = @_;
+        local($key, $p, $s, $line);
+        # 2.001 does not empty local(@list), and emptying it crashes, so keep it global
+        @list = ();
+        foreach $key (keys(bystatus)) {
+            ($p, $s) = split(/ /, $key);
+            push(@list, $s) if $p eq $path;
+        }
+        foreach $s (sort numerically @list) {
+            $line .= $s . ':' . $bystatus{$path . ' ' . $s} . ' ';
+        }
+        chop($line);
+        $line;
+    }
+
+    foreach $path (sort bycount keys(total)) {
+        printf "%5d %-24s %s\n", $total{$path}, $path, do statuses($path);
+    }
+
+=end perl
+
+No more external command, and the tie-breaking rule now lives in Perl code.
+
+=for :html
+<img src="all-perl-v2.0.gif" alt="Running the Perl 2 script on Perl 2.001" width="800" style="max-width:100%;height:auto"/>
+
+=head3 Perl 3: Building the Sort Order with pack
+
+Perl 3.01 lets you sort another way, with C<pack>. Subtract the count from 65535, pack that as a big-endian 2-byte integer, tack the path on the end, and hand the strings to C<sort>.
+
+=begin perl
+
+    #!/usr/bin/perl
+    # Perl 3.0 (1989)
+    # - Strings can hold binary data, and pack and unpack arrived
+    # - $h{$a, $b} makes a key joined with $; (emulating multidimensional arrays)
+    # - Call subroutines with &name(...)
+    # - \d and \S are available
+    # - Still no <=> or cmp. Instead, pack builds bytes in the right order
+    #   and plain sort does the rest
+
+    while (<>) {
+        next unless /"[A-Z]+ (\S+) [^"]*" (\d+) /;
+        $total{$1}++;
+        $bystatus{$1, $2}++;
+    }
+
+    sub statuses {
+        local($path) = @_;
+        local($key, $p, $s, $line, @list);
+        foreach $key (keys %bystatus) {
+            ($p, $s) = split(/$;/, $key);
+            push(@list, pack('n', $s)) if $p eq $path;
+        }
+        foreach $s (sort @list) {
+            ($s) = unpack('n', $s);
+            $line .= "$s:$bystatus{$path, $s} ";
+        }
+        chop($line);
+        $line;
+    }
+
+    # Pack 65535 - count into 2 bytes so larger counts sort first, then append the path
+    foreach $path (keys %total) {
+        push(@keys, pack('n', 65535 - $total{$path}) . $path);
+    }
+
+    foreach $key (sort @keys) {
+        $path = substr($key, 2, length($key) - 2);
+        printf "%5d %-24s %s\n", $total{$path}, $path, &statuses($path);
+    }
+
+=end perl
+
+Plain string ordering now gives you descending counts and path order in one go. It breaks once a count goes over 65535, but it's a neat hack built from what the language had.
+
+Perl 3 also lets you use several values as a key, like C<$bystatus{$path, $status}>. Under the covers they're joined into one key with the special variable C<$;> as the separator.
+
+=for :html
+<img src="all-perl-v3.01.gif" alt="Running the Perl 3 script on Perl 3.01" width="800" style="max-width:100%;height:auto"/>
+
+=head3 Perl 4: E<lt>=E<gt> and cmp
+
+In Perl 4.036, that same comparison starts to look a lot like modern Perl.
+
+=begin perl
+
+    #!/usr/bin/perl
+    # Perl 4.036 (1993, the era of the first edition of the Camel book)
+    # - Starting from the Perl 3 code, rewrite only the sorting with <=> and cmp
+
+    while (<>) {
+        next unless /"[A-Z]+ (\S+) [^"]*" (\d+) /;
+        $total{$1}++;
+        $bystatus{$1, $2}++;
+    }
+
+    sub bycount { $total{$b} <=> $total{$a} || $a cmp $b; }
+    sub numerically { $a <=> $b; }
+
+    sub statuses {
+        local($path) = @_;
+        local($key, $p, $s, $line, @list);
+        foreach $key (keys %bystatus) {
+            ($p, $s) = split(/$;/, $key);
+            push(@list, $s) if $p eq $path;
+        }
+        foreach $s (sort numerically @list) {
+            $line .= "$s:$bystatus{$path, $s} ";
+        }
+        chop($line);
+        $line;
+    }
+
+    foreach $path (sort bycount keys %total) {
+        printf "%5d %-24s %s\n", $total{$path}, $path, &statuses($path);
+    }
+
+=end perl
+
+"Most requests first, then by path" is right there in the code.
+
+=for :html
+<img src="all-perl-v4.036.gif" alt="Running the Perl 4 script on Perl 4.036" width="800" style="max-width:100%;height:auto"/>
+
+=head2 Evolution Continues Within Perl 5
+
+The Perl 5.000 version brings in C<my> and C<use strict>, and thanks to references, paths and statuses finally go into a nested hash.
+
+=begin perl
+
+    #!/usr/bin/perl
+    # Perl 5.000 (1994)
+    # - use strict and my (lexical variables)
+    # - Nested hashes with references: $bystatus{$path}{$status}
+    # - sort BLOCK and map are available
+    # - No foreach my $x yet (it came in 5.004), so declare my beforehand
+    use strict;
+
+    my (%total, %bystatus);
+    while (<>) {
+        next unless m{"[A-Z]+ (\S+) [^"]*" (\d+) };
+        $total{$1}++;
+        $bystatus{$1}{$2}++;
+    }
+
+    my $path;
+    foreach $path (sort { $total{$b} <=> $total{$a} || $a cmp $b } keys %total) {
+        my $st = $bystatus{$path};
+        printf "%5d %-24s %s\n", $total{$path}, $path,
+            join(' ', map { "$_:$st->{$_}" } sort { $a <=> $b } keys %$st);
+    }
+
+=end perl
+
+all-perl doesn't ship 5.000 itself, so I ran this one on 5.004_05.
+
+=for :html
+<img src="all-perl-v5.000.gif" alt="Running the Perl 5.000-style script on Perl 5.004_05" width="800" style="max-width:100%;height:auto"/>
+
+Perl 5.10 lets you name your captures and pull them out with C<$+{path}> and C<$+{status}>. Output switches to C<say>.
+
+=begin perl
+
+    #!/usr/bin/perl
+    # Perl 5.10 (2007)
+    # - use feature 'say' (enabled by use 5.010)
+    # - Named captures (?<name>...) and %+
+    # - foreach my (since 5.004) and the warnings pragma (since 5.6)
+    use 5.010;
+    use strict;
+    use warnings;
+
+    my (%total, %bystatus);
+    while (my $line = <>) {
+        $line =~ m{"[A-Z]+ (?<path>\S+) [^"]*" (?<status>\d+) } or next;
+        $total{ $+{path} }++;
+        $bystatus{ $+{path} }{ $+{status} }++;
+    }
+
+    for my $path (sort { $total{$b} <=> $total{$a} || $a cmp $b } keys %total) {
+        my $st = $bystatus{$path};
+        say sprintf '%5d %-24s %s', $total{$path}, $path,
+            join ' ', map { "$_:$st->{$_}" } sort { $a <=> $b } keys %$st;
+    }
+
+=end perl
+
+=for :html
+<img src="all-perl-v5.010.gif" alt="Running the Perl 5.10 script on Perl 5.10.1" width="800" style="max-width:100%;height:auto"/>
+
+By the time of C<use v5.36>, subs take signatures, and the status hash gets postfix dereferencing.
+
+=begin perl
+
+    #!/usr/bin/perl
+    # Perl 5.36 (2022)
+    # - use v5.36 alone enables strict, warnings, say, and signatures
+    # - Postfix dereference $st->%* (since 5.24)
+    use v5.36;
+
+    my (%total, %bystatus);
+    while (my $line = <>) {
+        $line =~ m{"[A-Z]+ (?<path>\S+) [^"]*" (?<status>\d+) } or next;
+        $total{ $+{path} }++;
+        $bystatus{ $+{path} }{ $+{status} }++;
+    }
+
+    sub status_summary ($st) {
+        join ' ', map { "$_:$st->{$_}" } sort { $a <=> $b } keys $st->%*;
+    }
+
+    for my $path (sort { $total{$b} <=> $total{$a} || $a cmp $b } keys %total) {
+        say sprintf '%5d %-24s %s', $total{$path}, $path, status_summary($bystatus{$path});
+    }
+
+=end perl
+
+=for :html
+<img src="all-perl-v5.036.gif" alt="Running the Perl 5.36 script on Perl 5.36.3" width="800" style="max-width:100%;height:auto"/>
+
+And in Perl 5.44, each output line is built with the new experimental named parameters.
+
+=begin perl
+
+    #!/usr/bin/perl
+    # Perl 5.44 (2026)
+    # - Named parameters :$name in signatures (an experimental feature added in 5.43.5)
+    # - Callers pass name => value without worrying about the order
+    use v5.44;
+    no warnings 'experimental::signature_named_parameters';
+
+    my (%total, %bystatus);
+    while (my $line = <>) {
+        $line =~ m{"[A-Z]+ (?<path>\S+) [^"]*" (?<status>\d+) } or next;
+        $total{ $+{path} }++;
+        $bystatus{ $+{path} }{ $+{status} }++;
+    }
+
+    sub status_summary ($st) {
+        join ' ', map { "$_:$st->{$_}" } sort { $a <=> $b } keys $st->%*;
+    }
+
+    sub row (:$count, :$path, :$statuses, :$width = 24) {
+        sprintf '%5d %-*s %s', $count, $width, $path, status_summary($statuses);
+    }
+
+    for my $path (sort { $total{$b} <=> $total{$a} || $a cmp $b } keys %total) {
+        say row(path => $path, count => $total{$path}, statuses => $bystatus{$path});
+    }
+
+=end perl
+
+Since the arguments have names, callers can pass them in any order, and optional ones like the width can have defaults.
+
+=for :html
+<img src="all-perl-v5.044.gif" alt="Running the Perl 5.44 script on Perl 5.44.0" width="800" style="max-width:100%;height:auto"/>
+
+I ran all eight with all-perl, and every one produced the same expected output.
+
+=head2 Does a Perl Program from 1987 Still Run?
+
+Up to now, each perl got its own script. Time to use all-perl for what it's actually for: running one script on several perls.
+
+To try it yourself, save the Perl 1 script above as C<v1.0.pl> and the sample log as C<access.log> in the same directory. Then run this from that directory to mount it into the container:
+
+=begin code
+
+    #!vim sh
+    docker run --rm -v "$PWD:/demo:ro" \
+      -e ALL_PERL_BINS='1.0 2.001 5.44.0' \
+      anatofuz/all-perl /demo/v1.0.pl /demo/access.log
+
+=end code
+
+=for :html
+<img src="all-perl-compatibility.gif" alt="Running the code for Perl 1.0 on Perl 1.0, 2.001, and 5.44.0" width="800" style="max-width:100%;height:auto"/>
+
+Perl 1.0 and 2.001 summarize the log just fine. Perl 5.44.0 refuses to compile it, tripping over C<each(total)> and C<do statuses()>. The regex and the hash counting from 39 years ago would still work today, but those two lines don't.
+
+=head2 Conclusion
+
+Writing the same script for every Perl gave me a new appreciation for features I normally use without a second thought. Even a log summary, about as Perl a task as it gets, went from piping to sort(1), to nested hashes, to named parameters.
+
+Next time you wonder when a feature showed up, or whether some ancient script still runs, throw it at all-perl.
+
+Merry Christmas, Perl Mongers!
+
+=cut
