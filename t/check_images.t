@@ -32,4 +32,12 @@ $got = qx{"$^X" "$script" "$site"};
 is $? >> 8, 0,  'exits 0 when every image resolves';
 is $got,    '', 'and prints nothing';
 
+# build-site.sh copies 2000-2010 into out/ verbatim, so check the sources
+for my $year ( 2000 .. 2010 ) {
+    my $dir = path($FindBin::Bin)->parent->child($year);
+    $got = qx{"$^X" "$script" "$dir"};
+    is $? >> 8, 0,  "$year archive: exits 0";
+    is $got,    '', "$year archive: no missing images";
+}
+
 done_testing;
